@@ -1,0 +1,1094 @@
+     1→'use client';
+     2→
+     3→import { useMemo } from 'react';
+     4→import { motion, AnimatePresence } from 'framer-motion';
+     5→import { useAppStore } from '@/store/useAppStore';
+     6→import { formatCurrency, formatNumber } from '@/services/firebase';
+     7→import type { Transaction, Wallet, Investment, SavingsGoal } from '@/types';
+     8→
+     9→// ─── Animation Variants ──────────────────────────────────────────────
+    10→
+    11→const fadeInUp = {
+    12→  hidden: { opacity: 0, y: 20 },
+    13→  visible: (i: number) => ({
+    14→    opacity: 1,
+    15→    y: 0,
+    16→    transition: { delay: i * 0.06, duration: 0.45, ease: [0.16, 1, 0.3, 1] },
+    17→  }),
+    18→};
+    19→
+    20→const staggerContainer = {
+    21→  hidden: {},
+    22→  visible: { transition: { staggerChildren: 0.06 } },
+    23→};
+    24→
+    25→const scaleIn = {
+    26→  hidden: { opacity: 0, scale: 0.9 },
+    27→  visible: { opacity: 1, scale: 1, transition: { duration: 0.35, ease: [0.16, 1, 0.3, 1] } },
+    28→};
+    29→
+    30→// ─── Helpers ─────────────────────────────────────────────────────────
+    31→
+    32→function getGreeting(): string {
+    33→  const h = new Date().getHours();
+    34→  if (h < 12) return 'Good Morning,';
+    35→  if (h < 17) return 'Good Afternoon,';
+    36→  return 'Good Evening,';
+    37→}
+    38→
+    39→function getTransactionIcon(type: Transaction['type']): { icon: string; bg: string; color: string } {
+    40→  switch (type) {
+    41→    case 'transfer_in':
+    42→      return { icon: 'arrow_downward', bg: 'bg-emerald-100 dark:bg-emerald-900/40', color: 'text-emerald-600 dark:text-emerald-400' };
+    43→    case 'transfer_out':
+    44→      return { icon: 'arrow_upward', bg: 'bg-red-100 dark:bg-red-900/40', color: 'text-red-600 dark:text-red-400' };
+    45→    case 'payment':
+    46→      return { icon: 'receipt_long', bg: 'bg-orange-100 dark:bg-orange-900/40', color: 'text-orange-600 dark:text-orange-400' };
+    47→    case 'topup':
+    48→      return { icon: 'add_circle', bg: 'bg-blue-100 dark:bg-blue-900/40', color: 'text-blue-600 dark:text-blue-400' };
+    49→    case 'withdraw':
+    50→      return { icon: 'currency_exchange', bg: 'bg-purple-100 dark:bg-purple-900/40', color: 'text-purple-600 dark:text-purple-400' };
+    51→    case 'qris':
+    52→      return { icon: 'qr_code_2', bg: 'bg-indigo-100 dark:bg-indigo-900/40', color: 'text-indigo-600 dark:text-indigo-400' };
+    53→    case 'invest':
+    54→      return { icon: 'trending_up', bg: 'bg-teal-100 dark:bg-teal-900/40', color: 'text-teal-600 dark:text-teal-400' };
+    55→    case 'reward':
+    56→      return { icon: 'card_giftcard', bg: 'bg-amber-100 dark:bg-amber-900/40', color: 'text-amber-600 dark:text-amber-400' };
+    57→    case 'split_bill':
+    58→      return { icon: 'call_split', bg: 'bg-cyan-100 dark:bg-cyan-900/40', color: 'text-cyan-600 dark:text-cyan-400' };
+    59→    default:
+    60→      return { icon: 'swap_horiz', bg: 'bg-gray-100 dark:bg-gray-800', color: 'text-gray-600 dark:text-gray-400' };
+    61→  }
+    62→}
+    63→
+    64→function isExpense(type: Transaction['type']): boolean {
+    65→  return ['transfer_out', 'payment', 'withdraw', 'qris', 'split_bill'].includes(type);
+    66→}
+    67→
+    68→function formatDate(dateStr: string): string {
+    69→  const d = new Date(dateStr);
+    70→  const now = new Date();
+    71→  const diffMs = now.getTime() - d.getTime();
+    72→  const diffMins = Math.floor(diffMs / 60000);
+    73→  if (diffMins < 1) return 'Just now';
+    74→  if (diffMins < 60) return `${diffMins}m ago`;
+    75→  const diffHours = Math.floor(diffMins / 60);
+    76→  if (diffHours < 24) return `${diffHours}h ago`;
+    77→  const diffDays = Math.floor(diffHours / 24);
+    78→  if (diffDays < 7) return `${diffDays}d ago`;
+    79→  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    80→}
+    81→
+    82→function getWalletMeta(type: Wallet['type']): { icon: string; gradient: string; textColor: string } {
+    83→  switch (type) {
+    84→    case 'idr':
+    85→      return { icon: 'account_balance_wallet', gradient: 'from-[#2d5bff] to-[#0040df]', textColor: 'text-white' };
+    86→    case 'usd':
+    87→      return { icon: 'paid', gradient: 'from-emerald-500 to-emerald-700', textColor: 'text-white' };
+    88→    case 'eur':
+    89→      return { icon: 'euro', gradient: 'from-blue-500 to-blue-700', textColor: 'text-white' };
+    90→    case 'crypto':
+    91→      return { icon: 'currency_bitcoin', gradient: 'from-amber-500 to-orange-600', textColor: 'text-white' };
+    92→    case 'gold':
+    93→      return { icon: 'diamond', gradient: 'from-yellow-400 to-amber-600', textColor: 'text-white' };
+    94→    case 'savings':
+    95→      return { icon: 'savings', gradient: 'from-teal-500 to-teal-700', textColor: 'text-white' };
+    96→    case 'emergency':
+    97→      return { icon: 'emergency', gradient: 'from-red-500 to-rose-700', textColor: 'text-white' };
+    98→    case 'business':
+    99→      return { icon: 'business_center', gradient: 'from-slate-600 to-slate-800', textColor: 'text-white' };
+   100→    case 'family':
+   101→      return { icon: 'family_restroom', gradient: 'from-pink-500 to-rose-600', textColor: 'text-white' };
+   102→    default:
+   103→      return { icon: 'wallet', gradient: 'from-gray-500 to-gray-700', textColor: 'text-white' };
+   104→  }
+   105→}
+   106→
+   107→// ─── Skeleton Components ─────────────────────────────────────────────
+   108→
+   109→function SkeletonLine({ className = '' }: { className?: string }) {
+   110→  return <div className={`h-4 rounded-lg bg-[var(--sp-surface-container)] animate-pulse ${className}`} />;
+   111→}
+   112→
+   113→function SkeletonCircle({ size = 40 }: { size?: number }) {
+   114→  return (
+   115→    <div
+   116→      className="rounded-full bg-[var(--sp-surface-container)] animate-pulse shrink-0"
+   117→      style={{ width: size, height: size }}
+   118→    />
+   119→  );
+   120→}
+   121→
+   122→function DashboardSkeleton() {
+   123→  return (
+   124→    <div className="space-y-6 px-5 pb-8 pt-4">
+   125→      {/* Top bar skeleton */}
+   126→      <div className="flex items-center justify-between">
+   127→        <div className="flex items-center gap-3">
+   128→          <SkeletonCircle size={44} />
+   129→          <div className="space-y-2">
+   130→            <SkeletonLine className="w-28 h-3" />
+   131→            <SkeletonLine className="w-36 h-5" />
+   132→          </div>
+   133→        </div>
+   134→        <SkeletonCircle size={40} />
+   135→      </div>
+   136→
+   137→      {/* Balance card skeleton */}
+   138→      <div className="h-52 rounded-3xl bg-[var(--sp-surface-container)] animate-pulse" />
+   139→
+   140→      {/* Bento grid skeleton */}
+   141→      <div className="grid grid-cols-2 gap-4">
+   142→        <div className="h-36 rounded-2xl bg-[var(--sp-surface-container)] animate-pulse" />
+   143→        <div className="h-36 rounded-2xl bg-[var(--sp-surface-container)] animate-pulse" />
+   144→      </div>
+   145→
+   146→      {/* Quick menu skeleton */}
+   147→      <div>
+   148→        <SkeletonLine className="w-32 h-5 mb-4" />
+   149→        <div className="grid grid-cols-4 gap-3">
+   150→          {Array.from({ length: 8 }).map((_, i) => (
+   151→            <div key={i} className="flex flex-col items-center gap-2">
+   152→              <div className="w-12 h-12 rounded-2xl bg-[var(--sp-surface-container)] animate-pulse" />
+   153→              <SkeletonLine className="w-14 h-3" />
+   154→            </div>
+   155→          ))}
+   156→        </div>
+   157→      </div>
+   158→
+   159→      {/* Recent activity skeleton */}
+   160→      <div>
+   161→        <SkeletonLine className="w-40 h-5 mb-4" />
+   162→        <div className="space-y-3">
+   163→          {Array.from({ length: 5 }).map((_, i) => (
+   164→            <div key={i} className="flex items-center gap-3 p-3 rounded-2xl">
+   165→              <SkeletonCircle size={40} />
+   166→              <div className="flex-1 space-y-2">
+   167→                <SkeletonLine className="w-32 h-4" />
+   168→                <SkeletonLine className="w-20 h-3" />
+   169→              </div>
+   170→              <SkeletonLine className="w-24 h-4" />
+   171→            </div>
+   172→          ))}
+   173→        </div>
+   174→      </div>
+   175→    </div>
+   176→  );
+   177→}
+   178→
+   179→function WalletSkeleton() {
+   180→  return (
+   181→    <div className="space-y-6 px-5 pb-8 pt-4">
+   182→      <div className="flex items-center justify-between">
+   183→        <SkeletonLine className="w-28 h-7" />
+   184→        <SkeletonCircle size={40} />
+   185→      </div>
+   186→      <div className="h-48 rounded-3xl bg-[var(--sp-surface-container)] animate-pulse" />
+   187→      <div className="flex gap-4 overflow-hidden">
+   188→        {Array.from({ length: 3 }).map((_, i) => (
+   189→          <div key={i} className="w-44 h-28 rounded-2xl bg-[var(--sp-surface-container)] animate-pulse shrink-0" />
+   190→        ))}
+   191→      </div>
+   192→      <SkeletonLine className="w-40 h-6" />
+   193→      <div className="space-y-4">
+   194→        {Array.from({ length: 3 }).map((_, i) => (
+   195→          <div key={i} className="h-20 rounded-2xl bg-[var(--sp-surface-container)] animate-pulse" />
+   196→        ))}
+   197→      </div>
+   198→    </div>
+   199→  );
+   200→}
+   201→
+   202→// ─── Spending Progress Circle ────────────────────────────────────────
+   203→
+   204→function SpendingProgressCircle({ percentage, size = 80 }: { percentage: number; size?: number }) {
+   205→  const strokeWidth = 8;
+   206→  const radius = (size - strokeWidth) / 2;
+   207→  const circumference = 2 * Math.PI * radius;
+   208→  const clampedPct = Math.min(percentage, 100);
+   209→  const offset = circumference - (clampedPct / 100) * circumference;
+   210→
+   211→  const getColor = () => {
+   212→    if (clampedPct >= 90) return '#ef4444';
+   213→    if (clampedPct >= 70) return '#f59e0b';
+   214→    return '#2d5bff';
+   215→  };
+   216→
+   217→  return (
+   218→    <svg width={size} height={size} className="shrink-0">
+   219→      <circle
+   220→        cx={size / 2}
+   221→        cy={size / 2}
+   222→        r={radius}
+   223→        fill="none"
+   224→        stroke="var(--sp-surface-container)"
+   225→        strokeWidth={strokeWidth}
+   226→      />
+   227→      <circle
+   228→        cx={size / 2}
+   229→        cy={size / 2}
+   230→        r={radius}
+   231→        fill="none"
+   232→        stroke={getColor()}
+   233→        strokeWidth={strokeWidth}
+   234→        strokeLinecap="round"
+   235→        strokeDasharray={circumference}
+   236→        strokeDashoffset={offset}
+   237→        transform={`rotate(-90 ${size / 2} ${size / 2})`}
+   238→        className="transition-all duration-1000 ease-out"
+   239→      />
+   240→      <text
+   241→        x={size / 2}
+   242→        y={size / 2}
+   243→        textAnchor="middle"
+   244→        dominantBaseline="central"
+   245→        className="text-sm font-bold"
+   246→        fill="var(--sp-on-surface)"
+   247→        fontSize={16}
+   248→      >
+   249→        {Math.round(clampedPct)}%
+   250→      </text>
+   251→    </svg>
+   252→  );
+   253→}
+   254→
+   255→// ─── Mini Bar Chart ──────────────────────────────────────────────────
+   256→
+   257→function MiniBarChart({ changePercent }: { changePercent: number }) {
+   258→  const isPositive = changePercent >= 0;
+   259→  const bars = [40, 65, 45, 80, 55, 70, 60, 85, 50, 75, 90, 68];
+   260→
+   261→  return (
+   262→    <div className="flex items-end gap-[3px] h-10">
+   263→      {bars.map((bar, i) => (
+   264→        <motion.div
+   265→          key={i}
+   266→          className={`w-[4px] rounded-full ${isPositive ? 'bg-emerald-400' : 'bg-red-400'}`}
+   267→          initial={{ height: 0 }}
+   268→          animate={{ height: `${(bar / 100) * 40}px` }}
+   269→          transition={{ delay: i * 0.05, duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+   270→        />
+   271→      ))}
+   272→    </div>
+   273→  );
+   274→}
+   275→
+   276→// ─── Quick Menu Item ─────────────────────────────────────────────────
+   277→
+   278→interface QuickMenuItem {
+   279→  icon: string;
+   280→  label: string;
+   281→  color: string;
+   282→  bgColor: string;
+   283→}
+   284→
+   285→const quickMenuItems: QuickMenuItem[] = [
+   286→  { icon: 'smartphone', label: 'Pulsa/Data', color: 'text-[#2d5bff]', bgColor: 'bg-blue-50 dark:bg-blue-900/30' },
+   287→  { icon: 'electric_bolt', label: 'Electricity', color: 'text-amber-500', bgColor: 'bg-amber-50 dark:bg-amber-900/30' },
+   288→  { icon: 'water_drop', label: 'PDAM', color: 'text-sky-500', bgColor: 'bg-sky-50 dark:bg-sky-900/30' },
+   289→  { icon: 'wifi', label: 'Internet', color: 'text-violet-500', bgColor: 'bg-violet-50 dark:bg-violet-900/30' },
+   290→  { icon: 'health_and_safety', label: 'BPJS', color: 'text-green-500', bgColor: 'bg-green-50 dark:bg-green-900/30' },
+   291→  { icon: 'sports_esports', label: 'Games', color: 'text-rose-500', bgColor: 'bg-rose-50 dark:bg-rose-900/30' },
+   292→  { icon: 'train', label: 'Travel', color: 'text-teal-500', bgColor: 'bg-teal-50 dark:bg-teal-900/30' },
+   293→  { icon: 'grid_view', label: 'More', color: 'text-[var(--sp-on-surface-variant)]', bgColor: 'bg-[var(--sp-surface-container)]' },
+   294→];
+   295→
+   296→// ═════════════════════════════════════════════════════════════════════
+   297→// DASHBOARD SCREEN
+   298→// ═════════════════════════════════════════════════════════════════════
+   299→
+   300→export function DashboardScreen() {
+   301→  const {
+   302→    currentUser,
+   303→    wallets,
+   304→    transactions,
+   305→    unreadCount,
+   306→    isBalanceHidden,
+   307→    toggleBalanceVisibility,
+   308→    setScreen,
+   309→    isLoading,
+   310→  } = useAppStore();
+   311→
+   312→  // ─── Derived Data ────────────────────────────────────────────────
+   313→  const totalBalance = useMemo(() => {
+   314→    return wallets.reduce((sum, w) => sum + w.balance, 0);
+   315→  }, [wallets]);
+   316→
+   317→  const defaultWalletCurrency = useMemo(() => {
+   318→    const def = wallets.find((w) => w.isDefault);
+   319→    return def?.currency || 'IDR';
+   320→  }, [wallets]);
+   321→
+   322→  const spendingThisMonth = useMemo(() => {
+   323→    const now = new Date();
+   324→    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
+   325→    return transactions
+   326→      .filter((t) => isExpense(t.type) && t.createdAt >= monthStart && t.status === 'completed')
+   327→      .reduce((sum, t) => sum + t.amount, 0);
+   328→  }, [transactions]);
+   329→
+   330→  // Budget: use 5x the average monthly spend, minimum 2M IDR
+   331→  const monthlyBudget = useMemo(() => {
+   332→    if (spendingThisMonth === 0) return 2000000;
+   333→    return Math.max(spendingThisMonth * 2, 2000000);
+   334→  }, [spendingThisMonth]);
+   335→
+   336→  const spendingPercentage = useMemo(() => {
+   337→    return (spendingThisMonth / monthlyBudget) * 100;
+   338→  }, [spendingThisMonth, monthlyBudget]);
+   339→
+   340→  const recentTransactions = useMemo(() => {
+   341→    return transactions.slice(0, 5);
+   342→  }, [transactions]);
+   343→
+   344→  const isDataLoading = isLoading || (!currentUser && wallets.length === 0);
+   345→
+   346→  if (isDataLoading) {
+   347→    return <DashboardSkeleton />;
+   348→  }
+   349→
+   350→  return (
+   351→    <main className="min-h-screen bg-[var(--sp-surface)] pb-28">
+   352→      <div className="space-y-6 px-5 pb-8 pt-4">
+   353→        {/* ─── Top Bar ──────────────────────────────────────────── */}
+   354→        <motion.div
+   355→          className="flex items-center justify-between"
+   356→          initial={{ opacity: 0, y: -10 }}
+   357→          animate={{ opacity: 1, y: 0 }}
+   358→          transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+   359→        >
+   360→          <div className="flex items-center gap-3">
+   361→            <div className="relative">
+   362→              <img
+   363→                src={currentUser?.avatarUrl || '/default-avatar.png'}
+   364→                alt={currentUser?.fullName || 'User'}
+   365→                className="w-11 h-11 rounded-full border-2 border-[#2d5bff] object-cover bg-[var(--sp-surface-container)]"
+   366→              />
+   367→              {currentUser?.isVerified && (
+   368→                <div className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-[#2d5bff] flex items-center justify-center">
+   369→                  <span className="ms text-white !text-[10px]">check</span>
+   370→                </div>
+   371→              )}
+   372→            </div>
+   373→            <div>
+   374→              <p className="text-xs text-[var(--sp-on-surface-variant)]">{getGreeting()}</p>
+   375→              <p className="text-base font-bold text-[var(--sp-on-surface)] leading-tight">
+   376→                {currentUser?.fullName || 'User'}
+   377→              </p>
+   378→            </div>
+   379→          </div>
+   380→
+   381→          <button
+   382→            onClick={() => setScreen('notifications')}
+   383→            className="relative w-10 h-10 rounded-full bg-[var(--sp-surface-container-low)] flex items-center justify-center touch-feedback"
+   384→            aria-label="Notifications"
+   385→          >
+   386→            <span className="ms text-[var(--sp-on-surface)]">notifications</span>
+   387→            {unreadCount > 0 && (
+   388→              <motion.span
+   389→                className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center px-1"
+   390→                initial={{ scale: 0 }}
+   391→                animate={{ scale: 1 }}
+   392→                transition={{ type: 'spring', stiffness: 500, damping: 30 }}
+   393→              >
+   394→                {unreadCount > 99 ? '99+' : unreadCount}
+   395→              </motion.span>
+   396→            )}
+   397→          </button>
+   398→        </motion.div>
+   399→
+   400→        {/* ─── Balance Card ─────────────────────────────────────── */}
+   401→        <motion.div
+   402→          className="rounded-3xl bg-gradient-to-br from-[#2d5bff] to-[#7c4ce6] p-6 premium-shadow relative overflow-hidden"
+   403→          initial={{ opacity: 0, y: 20 }}
+   404→          animate={{ opacity: 1, y: 0 }}
+   405→          transition={{ delay: 0.1, duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+   406→        >
+   407→          {/* Decorative circles */}
+   408→          <div className="absolute -top-10 -right-10 w-40 h-40 rounded-full bg-white/10 animate-pulse-soft" />
+   409→          <div className="absolute -bottom-8 -left-8 w-32 h-32 rounded-full bg-white/5 animate-pulse-soft" />
+   410→
+   411→          <div className="relative z-10">
+   412→            <div className="flex items-center justify-between mb-1">
+   413→              <p className="text-xs font-medium text-white/70 tracking-wider uppercase">Total Balance</p>
+   414→              <button
+   415→                onClick={toggleBalanceVisibility}
+   416→                className="w-8 h-8 rounded-full bg-white/15 flex items-center justify-center touch-feedback"
+   417→                aria-label={isBalanceHidden ? 'Show balance' : 'Hide balance'}
+   418→              >
+   419→                <span className="ms text-white !text-[18px]">
+   420→                  {isBalanceHidden ? 'visibility_off' : 'visibility'}
+   421→                </span>
+   422→              </button>
+   423→            </div>
+   424→
+   425→            <p className="text-3xl font-extrabold text-white mb-1 tracking-tight">
+   426→              {isBalanceHidden ? 'Rp ••••••' : formatCurrency(totalBalance, defaultWalletCurrency)}
+   427→            </p>
+   428→
+   429→            <div className="flex items-center gap-1.5 mb-6">
+   430→              <span className="ms text-[#60fcc6] !text-[14px] ms-filled">verified</span>
+   431→              <span className="text-xs font-medium text-[#60fcc6]">Verified Account</span>
+   432→            </div>
+   433→
+   434→            {/* Action Buttons */}
+   435→            <div className="grid grid-cols-3 gap-3">
+   436→              <button
+   437→                onClick={() => setScreen('topup')}
+   438→                className="flex flex-col items-center gap-1.5 bg-white/15 hover:bg-white/25 rounded-2xl py-3.5 px-2 transition-colors touch-feedback"
+   439→              >
+   440→                <span className="ms text-white !text-[22px]">add_box</span>
+   441→                <span className="text-xs font-semibold text-white">Top Up</span>
+   442→              </button>
+   443→              <button
+   444→                onClick={() => setScreen('transfer')}
+   445→                className="flex flex-col items-center gap-1.5 bg-white/15 hover:bg-white/25 rounded-2xl py-3.5 px-2 transition-colors touch-feedback"
+   446→              >
+   447→                <span className="ms text-white !text-[22px]">send</span>
+   448→                <span className="text-xs font-semibold text-white">Transfer</span>
+   449→              </button>
+   450→              <button
+   451→                onClick={() => setScreen('qris-scanner')}
+   452→                className="flex flex-col items-center gap-1.5 bg-white/15 hover:bg-white/25 rounded-2xl py-3.5 px-2 transition-colors touch-feedback"
+   453→              >
+   454→                <span className="ms text-white !text-[22px]">qr_code_scanner</span>
+   455→                <span className="text-xs font-semibold text-white">Scan</span>
+   456→              </button>
+   457→            </div>
+   458→          </div>
+   459→        </motion.div>
+   460→
+   461→        {/* ─── Bento Grid ───────────────────────────────────────── */}
+   462→        <motion.div
+   463→          className="grid grid-cols-2 gap-4"
+   464→          variants={staggerContainer}
+   465→          initial="hidden"
+   466→          animate="visible"
+   467→        >
+   468→          {/* Spending Card */}
+   469→          <motion.div
+   470→            variants={scaleIn}
+   471→            className="bg-[var(--sp-surface-container-lowest)] rounded-2xl p-4 standard-shadow"
+   472→          >
+   473→            <div className="flex items-center gap-3 mb-3">
+   474→              <SpendingProgressCircle percentage={spendingPercentage} size={72} />
+   475→              <div className="flex-1 min-w-0">
+   476→                <p className="text-xs font-medium text-[var(--sp-on-surface-variant)] mb-0.5">
+   477→                  Spending this Month
+   478→                </p>
+   479→                <p className="text-sm font-bold text-[var(--sp-on-surface)] truncate">
+   480→                  {isBalanceHidden ? 'Rp ••••' : formatCurrency(spendingThisMonth, 'IDR')}
+   481→                </p>
+   482→                <p className="text-[10px] text-[var(--sp-on-surface-variant)] mt-0.5">
+   483→                  of {formatCurrency(monthlyBudget, 'IDR')}
+   484→                </p>
+   485→              </div>
+   486→            </div>
+   487→            <div className="w-full h-1.5 rounded-full bg-[var(--sp-surface-container)] overflow-hidden">
+   488→              <motion.div
+   489→                className={`h-full rounded-full ${
+   490→                  spendingPercentage >= 90
+   491→                    ? 'bg-red-500'
+   492→                    : spendingPercentage >= 70
+   493→                      ? 'bg-amber-500'
+   494→                      : 'bg-[#2d5bff]'
+   495→                }`}
+   496→                initial={{ width: 0 }}
+   497→                animate={{ width: `${Math.min(spendingPercentage, 100)}%` }}
+   498→                transition={{ delay: 0.4, duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
+   499→              />
+   500→            </div>
+   501→          </motion.div>
+   502→
+   503→          {/* Reward Points Card */}
+   504→          <motion.div
+   505→            variants={scaleIn}
+   506→            className="rounded-2xl p-4 bg-[var(--sp-tertiary-container)] standard-shadow"
+   507→          >
+   508→            <div className="flex items-center justify-between mb-2">
+   509→              <div className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center">
+   510→                <span className="ms text-white !text-[20px]">stars</span>
+   511→              </div>
+   512→              <span className="text-[10px] font-medium text-white/70 bg-white/15 rounded-full px-2 py-0.5">
+   513→                Silver
+   514→              </span>
+   515→            </div>
+   516→            <p className="text-xs font-medium text-white/80 mb-0.5">Reward Points</p>
+   517→            <p className="text-2xl font-extrabold text-white">
+   518→              {isBalanceHidden ? '••••' : formatNumber(24850)}
+   519→            </p>
+   520→            <p className="text-[10px] text-white/60 mt-1">1,150 pts to Gold</p>
+   521→            <div className="w-full h-1.5 rounded-full bg-white/20 overflow-hidden mt-2">
+   522→              <motion.div
+   523→                className="h-full rounded-full bg-white/80"
+   524→                initial={{ width: 0 }}
+   525→                animate={{ width: '95%' }}
+   526→                transition={{ delay: 0.5, duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
+   527→              />
+   528→            </div>
+   529→          </motion.div>
+   530→        </motion.div>
+   531→
+   532→        {/* ─── Quick Menu ───────────────────────────────────────── */}
+   533→        <motion.section
+   534→          initial={{ opacity: 0, y: 20 }}
+   535→          animate={{ opacity: 1, y: 0 }}
+   536→          transition={{ delay: 0.25, duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+   537→        >
+   538→          <h3 className="text-sm font-bold text-[var(--sp-on-surface)] mb-4">Quick Menu</h3>
+   539→          <motion.div
+   540→            className="grid grid-cols-4 gap-y-5 gap-x-2"
+   541→            variants={staggerContainer}
+   542→            initial="hidden"
+   543→            animate="visible"
+   544→          >
+   545→            {quickMenuItems.map((item, i) => (
+   546→              <motion.button
+   547→                key={item.label}
+   548→                variants={fadeInUp}
+   549→                custom={i}
+   550→                className="flex flex-col items-center gap-1.5 touch-feedback"
+   551→              >
+   552→                <div
+   553→                  className={`w-12 h-12 rounded-2xl ${item.bgColor} flex items-center justify-center`}
+   554→                >
+   555→                  <span className={`ms ${item.color} !text-[22px]`}>{item.icon}</span>
+   556→                </div>
+   557→                <span className="text-[10px] font-medium text-[var(--sp-on-surface-variant)] text-center leading-tight">
+   558→                  {item.label}
+   559→                </span>
+   560→              </motion.button>
+   561→            ))}
+   562→          </motion.div>
+   563→        </motion.section>
+   564→
+   565→        {/* ─── Special Offers ───────────────────────────────────── */}
+   566→        <motion.section
+   567→          initial={{ opacity: 0, y: 20 }}
+   568→          animate={{ opacity: 1, y: 0 }}
+   569→          transition={{ delay: 0.35, duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+   570→        >
+   571→          <h3 className="text-sm font-bold text-[var(--sp-on-surface)] mb-4">Special Offers</h3>
+   572→          <div className="flex gap-4 overflow-x-auto no-scrollbar -mx-5 px-5 pb-2">
+   573→            {/* Promo Card 1 */}
+   574→            <div className="shrink-0 w-72 h-36 rounded-2xl bg-gradient-to-br from-[#2d5bff] to-[#0040df] p-5 relative overflow-hidden">
+   575→              <div className="absolute -top-4 -right-4 w-20 h-20 rounded-full bg-white/10" />
+   576→              <div className="absolute bottom-2 right-3">
+   577→                <span className="ms text-white/20 !text-[60px]">local_offer</span>
+   578→              </div>
+   579→              <p className="text-[10px] font-semibold text-white/70 uppercase tracking-wider mb-1">
+   580→                Limited Time
+   581→              </p>
+   582→              <p className="text-base font-bold text-white mb-1">Free Transfer Fee</p>
+   583→              <p className="text-xs text-white/80 mb-3">
+   584→                All bank transfers with 0 admin fee for this month
+   585→              </p>
+   586→              <span className="inline-block bg-white/20 text-white text-[10px] font-bold px-3 py-1 rounded-full">
+   587→                Claim Now
+   588→              </span>
+   589→            </div>
+   590→
+   591→            {/* Promo Card 2 */}
+   592→            <div className="shrink-0 w-72 h-36 rounded-2xl bg-gradient-to-br from-[#632ecd] to-[#7c4ce6] p-5 relative overflow-hidden">
+   593→              <div className="absolute -top-4 -right-4 w-20 h-20 rounded-full bg-white/10" />
+   594→              <div className="absolute bottom-2 right-3">
+   595→                <span className="ms text-white/20 !text-[60px]">redeem</span>
+   596→              </div>
+   597→              <p className="text-[10px] font-semibold text-white/70 uppercase tracking-wider mb-1">
+   598→                Cashback
+   599→              </p>
+   600→              <p className="text-base font-bold text-white mb-1">5% Cashback Bills</p>
+   601→              <p className="text-xs text-white/80 mb-3">
+   602→                Pay electricity & internet and get 5% cashback
+   603→              </p>
+   604→              <span className="inline-block bg-white/20 text-white text-[10px] font-bold px-3 py-1 rounded-full">
+   605→                Use Code: BILL5
+   606→              </span>
+   607→            </div>
+   608→
+   609→            {/* Promo Card 3 */}
+   610→            <div className="shrink-0 w-72 h-36 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 p-5 relative overflow-hidden">
+   611→              <div className="absolute -top-4 -right-4 w-20 h-20 rounded-full bg-white/10" />
+   612→              <div className="absolute bottom-2 right-3">
+   613→                <span className="ms text-white/20 !text-[60px]">card_giftcard</span>
+   614→              </div>
+   615→              <p className="text-[10px] font-semibold text-white/70 uppercase tracking-wider mb-1">
+   616→                Referral Bonus
+   617→              </p>
+   618→              <p className="text-base font-bold text-white mb-1">Invite & Earn Rp50K</p>
+   619→              <p className="text-xs text-white/80 mb-3">
+   620→                Share your referral code and earn Rp50.000 per friend
+   621→              </p>
+   622→              <span className="inline-block bg-white/20 text-white text-[10px] font-bold px-3 py-1 rounded-full">
+   623→                Invite Friends
+   624→              </span>
+   625→            </div>
+   626→          </div>
+   627→        </motion.section>
+   628→
+   629→        {/* ─── Recent Activity ──────────────────────────────────── */}
+   630→        <motion.section
+   631→          initial={{ opacity: 0, y: 20 }}
+   632→          animate={{ opacity: 1, y: 0 }}
+   633→          transition={{ delay: 0.45, duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+   634→        >
+   635→          <div className="flex items-center justify-between mb-4">
+   636→            <h3 className="text-sm font-bold text-[var(--sp-on-surface)]">Recent Activity</h3>
+   637→            <button
+   638→              onClick={() => setScreen('history')}
+   639→              className="text-xs font-semibold text-[#2d5bff] touch-feedback"
+   640→            >
+   641→              View All
+   642→            </button>
+   643→          </div>
+   644→
+   645→          <div className="bg-[var(--sp-surface-container-lowest)] rounded-2xl standard-shadow overflow-hidden">
+   646→            {recentTransactions.length === 0 ? (
+   647→              <motion.div
+   648→                className="flex flex-col items-center justify-center py-12 px-6"
+   649→                initial={{ opacity: 0 }}
+   650→                animate={{ opacity: 1 }}
+   651→              >
+   652→                <div className="w-16 h-16 rounded-full bg-[var(--sp-surface-container)] flex items-center justify-center mb-3">
+   653→                  <span className="ms text-[var(--sp-outline)] !text-[28px]">receipt_long</span>
+   654→                </div>
+   655→                <p className="text-sm font-medium text-[var(--sp-on-surface-variant)]">
+   656→                  No transactions yet
+   657→                </p>
+   658→                <p className="text-xs text-[var(--sp-outline)] mt-1">
+   659→                  Start by topping up your wallet
+   660→                </p>
+   661→              </motion.div>
+   662→            ) : (
+   663→              <AnimatePresence mode="popLayout">
+   664→                {recentTransactions.map((txn, i) => {
+   665→                  const iconData = getTransactionIcon(txn.type);
+   666→                  const expense = isExpense(txn.type);
+   667→
+   668→                  return (
+   669→                    <motion.button
+   670→                      key={txn.id}
+   671→                      className="w-full flex items-center gap-3 px-4 py-3.5 hover:bg-[var(--sp-surface-container-low)] transition-colors text-left border-b border-[var(--sp-outline-variant)]/30 last:border-b-0 touch-feedback"
+   672→                      onClick={() => setScreen('payments')}
+   673→                      initial={{ opacity: 0, x: -10 }}
+   674→                      animate={{ opacity: 1, x: 0 }}
+   675→                      transition={{ delay: 0.5 + i * 0.05, duration: 0.35 }}
+   676→                      whileTap={{ scale: 0.98 }}
+   677→                    >
+   678→                      <div
+   679→                        className={`w-10 h-10 rounded-xl ${iconData.bg} flex items-center justify-center shrink-0`}
+   680→                      >
+   681→                        <span className={`ms ${iconData.color} !text-[20px]`}>{iconData.icon}</span>
+   682→                      </div>
+   683→                      <div className="flex-1 min-w-0">
+   684→                        <p className="text-sm font-semibold text-[var(--sp-on-surface)] truncate">
+   685→                          {txn.merchantName || txn.description}
+   686→                        </p>
+   687→                        <p className="text-[11px] text-[var(--sp-on-surface-variant)] mt-0.5">
+   688→                          {formatDate(txn.createdAt)}
+   689→                        </p>
+   690→                      </div>
+   691→                      <p
+   692→                        className={`text-sm font-bold whitespace-nowrap ${
+   693→                          expense
+   694→                            ? 'text-red-500'
+   695→                            : 'text-emerald-500'
+   696→                        }`}
+   697→                      >
+   698→                        {expense ? '-' : '+'}
+   699→                        {isBalanceHidden ? '••••' : formatCurrency(txn.amount, txn.currency)}
+   700→                      </p>
+   701→                    </motion.button>
+   702→                  );
+   703→                })}
+   704→              </AnimatePresence>
+   705→            )}
+   706→          </div>
+   707→        </motion.section>
+   708→      </div>
+   709→    </main>
+   710→  );
+   711→}
+   712→
+   713→// ═════════════════════════════════════════════════════════════════════
+   714→// WALLET SCREEN
+   715→// ═════════════════════════════════════════════════════════════════════
+   716→
+   717→export function WalletScreen() {
+   718→  const {
+   719→    wallets,
+   720→    investments,
+   721→    savingsGoals,
+   722→    unreadCount,
+   723→    isBalanceHidden,
+   724→    setScreen,
+   725→    isLoading,
+   726→  } = useAppStore();
+   727→
+   728→  // ─── Derived Data ────────────────────────────────────────────────
+   729→  const netWorth = useMemo(() => {
+   730→    const walletTotal = wallets.reduce((s, w) => s + w.balance, 0);
+   731→    const investmentTotal = investments.reduce((s, inv) => s + inv.amount, 0);
+   732→    const savingsTotal = savingsGoals.reduce((s, g) => s + g.currentAmount, 0);
+   733→    return { total: walletTotal + investmentTotal + savingsTotal, walletTotal, investmentTotal, savingsTotal };
+   734→  }, [wallets, investments, savingsGoals]);
+   735→
+   736→  const defaultCurrency = useMemo(() => {
+   737→    const def = wallets.find((w) => w.isDefault);
+   738→    return def?.currency || 'IDR';
+   739→  }, [wallets]);
+   740→
+   741→  const isDataLoading = isLoading || (wallets.length === 0 && investments.length === 0);
+   742→
+   743→  if (isDataLoading) {
+   744→    return <WalletSkeleton />;
+   745→  }
+   746→
+   747→  return (
+   748→    <main className="min-h-screen bg-[var(--sp-surface)] pb-28">
+   749→      <div className="space-y-6 px-5 pb-8 pt-4">
+   750→        {/* ─── Top Bar ──────────────────────────────────────────── */}
+   751→        <motion.div
+   752→          className="flex items-center justify-between"
+   753→          initial={{ opacity: 0, y: -10 }}
+   754→          animate={{ opacity: 1, y: 0 }}
+   755→          transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+   756→        >
+   757→          <h1 className="text-xl font-extrabold text-[var(--sp-on-surface)]">
+   758→            <span className="text-[#2d5bff]">Sigma</span>Pay
+   759→          </h1>
+   760→          <button
+   761→            onClick={() => setScreen('notifications')}
+   762→            className="relative w-10 h-10 rounded-full bg-[var(--sp-surface-container-low)] flex items-center justify-center touch-feedback"
+   763→            aria-label="Notifications"
+   764→          >
+   765→            <span className="ms text-[var(--sp-on-surface)]">notifications</span>
+   766→            {unreadCount > 0 && (
+   767→              <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center px-1">
+   768→                {unreadCount > 99 ? '99+' : unreadCount}
+   769→              </span>
+   770→            )}
+   771→          </button>
+   772→        </motion.div>
+   773→
+   774→        {/* ─── Net Worth Card ───────────────────────────────────── */}
+   775→        <motion.div
+   776→          className="rounded-3xl bg-gradient-to-br from-[#0040df] to-[#632ecd] p-6 premium-shadow relative overflow-hidden"
+   777→          initial={{ opacity: 0, y: 20 }}
+   778→          animate={{ opacity: 1, y: 0 }}
+   779→          transition={{ delay: 0.1, duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+   780→        >
+   781→          <div className="absolute -top-12 -right-12 w-44 h-44 rounded-full bg-white/10 animate-pulse-soft" />
+   782→          <div className="absolute -bottom-10 -left-10 w-36 h-36 rounded-full bg-white/5 animate-pulse-soft" />
+   783→
+   784→          <div className="relative z-10">
+   785→            <p className="text-xs font-medium text-white/70 tracking-wider uppercase mb-1">Net Worth</p>
+   786→            <p className="text-3xl font-extrabold text-white mb-5 tracking-tight">
+   787→              {isBalanceHidden ? 'Rp ••••••' : formatCurrency(netWorth.total, defaultCurrency)}
+   788→            </p>
+   789→
+   790→            {/* Breakdown */}
+   791→            <div className="grid grid-cols-3 gap-4">
+   792→              <div className="bg-white/10 rounded-xl p-3 text-center">
+   793→                <div className="w-7 h-7 rounded-lg bg-white/15 flex items-center justify-center mx-auto mb-1.5">
+   794→                  <span className="ms text-white !text-[16px]">account_balance_wallet</span>
+   795→                </div>
+   796→                <p className="text-[10px] text-white/70 mb-0.5">Cash</p>
+   797→                <p className="text-xs font-bold text-white">
+   798→                  {isBalanceHidden ? '••••' : formatCurrency(netWorth.walletTotal, defaultCurrency)}
+   799→                </p>
+   800→              </div>
+   801→              <div className="bg-white/10 rounded-xl p-3 text-center">
+   802→                <div className="w-7 h-7 rounded-lg bg-white/15 flex items-center justify-center mx-auto mb-1.5">
+   803→                  <span className="ms text-white !text-[16px]">trending_up</span>
+   804→                </div>
+   805→                <p className="text-[10px] text-white/70 mb-0.5">Investment</p>
+   806→                <p className="text-xs font-bold text-white">
+   807→                  {isBalanceHidden ? '••••' : formatCurrency(netWorth.investmentTotal, defaultCurrency)}
+   808→                </p>
+   809→              </div>
+   810→              <div className="bg-white/10 rounded-xl p-3 text-center">
+   811→                <div className="w-7 h-7 rounded-lg bg-white/15 flex items-center justify-center mx-auto mb-1.5">
+   812→                  <span className="ms text-white !text-[16px]">savings</span>
+   813→                </div>
+   814→                <p className="text-[10px] text-white/70 mb-0.5">Savings</p>
+   815→                <p className="text-xs font-bold text-white">
+   816→                  {isBalanceHidden ? '••••' : formatCurrency(netWorth.savingsTotal, defaultCurrency)}
+   817→                </p>
+   818→              </div>
+   819→            </div>
+   820→          </div>
+   821→        </motion.div>
+   822→
+   823→        {/* ─── Wallets Horizontal Scroll ────────────────────────── */}
+   824→        <motion.section
+   825→          initial={{ opacity: 0, y: 20 }}
+   826→          animate={{ opacity: 1, y: 0 }}
+   827→          transition={{ delay: 0.2, duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+   828→        >
+   829→          <h3 className="text-sm font-bold text-[var(--sp-on-surface)] mb-4">My Wallets</h3>
+   830→          <div className="flex gap-4 overflow-x-auto no-scrollbar -mx-5 px-5 pb-2">
+   831→            {wallets.length === 0 ? (
+   832→              <div className="flex items-center justify-center w-full py-6">
+   833→                <p className="text-sm text-[var(--sp-on-surface-variant)]">No wallets yet</p>
+   834→              </div>
+   835→            ) : (
+   836→              wallets.map((wallet, i) => {
+   837→                const meta = getWalletMeta(wallet.type);
+   838→                return (
+   839→                  <motion.button
+   840→                    key={wallet.id}
+   841→                    className={`shrink-0 w-44 rounded-2xl bg-gradient-to-br ${meta.gradient} p-4 relative overflow-hidden touch-feedback`}
+   842→                    onClick={() => setScreen('wallet', { walletId: wallet.id })}
+   843→                    initial={{ opacity: 0, scale: 0.9 }}
+   844→                    animate={{ opacity: 1, scale: 1 }}
+   845→                    transition={{ delay: 0.25 + i * 0.08, duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+   846→                    whileTap={{ scale: 0.97 }}
+   847→                  >
+   848→                    <div className="absolute -top-6 -right-6 w-20 h-20 rounded-full bg-white/10" />
+   849→                    <div className="relative z-10">
+   850→                      <div className="flex items-center justify-between mb-4">
+   851→                        <div className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center">
+   852→                          <span className="ms text-white !text-[18px]">{meta.icon}</span>
+   853→                        </div>
+   854→                        {wallet.isDefault && (
+   855→                          <span className="text-[9px] font-bold text-white/90 bg-white/20 rounded-full px-2 py-0.5">
+   856→                            Default
+   857→                          </span>
+   858→                        )}
+   859→                      </div>
+   860→                      <p className="text-[10px] text-white/70 mb-0.5">{wallet.name}</p>
+   861→                      <p className={`text-base font-bold ${meta.textColor} truncate`}>
+   862→                        {isBalanceHidden
+   863→                          ? '••••••'
+   864→                          : formatCurrency(wallet.balance, wallet.currency)}
+   865→                      </p>
+   866→                    </div>
+   867→                  </motion.button>
+   868→                );
+   869→              })
+   870→            )}
+   871→          </div>
+   872→        </motion.section>
+   873→
+   874→        {/* ─── Target Savings ───────────────────────────────────── */}
+   875→        <motion.section
+   876→          initial={{ opacity: 0, y: 20 }}
+   877→          animate={{ opacity: 1, y: 0 }}
+   878→          transition={{ delay: 0.35, duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+   879→        >
+   880→          <div className="flex items-center justify-between mb-4">
+   881→            <h3 className="text-sm font-bold text-[var(--sp-on-surface)]">Target Savings</h3>
+   882→            <button className="flex items-center gap-1 text-xs font-semibold text-[#2d5bff] touch-feedback">
+   883→              <span className="ms !text-[16px]">add_circle</span>
+   884→              New Goal
+   885→            </button>
+   886→          </div>
+   887→
+   888→          {savingsGoals.length === 0 ? (
+   889→            <div className="bg-[var(--sp-surface-container-lowest)] rounded-2xl standard-shadow p-6 flex flex-col items-center">
+   890→              <div className="w-14 h-14 rounded-full bg-[var(--sp-surface-container)] flex items-center justify-center mb-3">
+   891→                <span className="ms text-[var(--sp-outline)] !text-[24px]">savings</span>
+   892→              </div>
+   893→              <p className="text-sm font-medium text-[var(--sp-on-surface-variant)]">
+   894→                No savings goals yet
+   895→              </p>
+   896→              <p className="text-xs text-[var(--sp-outline)] mt-1 text-center">
+   897→                Create a savings goal and start your journey
+   898→              </p>
+   899→            </div>
+   900→          ) : (
+   901→            <div className="space-y-3">
+   902→              {savingsGoals.map((goal, i) => {
+   903→                const progress = goal.targetAmount > 0 ? (goal.currentAmount / goal.targetAmount) * 100 : 0;
+   904→                const isCompleted = goal.status === 'completed' || progress >= 100;
+   905→
+   906→                return (
+   907→                  <motion.div
+   908→                    key={goal.id}
+   909→                    className="bg-[var(--sp-surface-container-lowest)] rounded-2xl p-4 standard-shadow"
+   910→                    initial={{ opacity: 0, y: 10 }}
+   911→                    animate={{ opacity: 1, y: 0 }}
+   912→                    transition={{ delay: 0.4 + i * 0.06, duration: 0.35 }}
+   913→                  >
+   914→                    <div className="flex items-center gap-3 mb-3">
+   915→                      <div
+   916→                        className={`w-10 h-10 rounded-xl flex items-center justify-center ${
+   917→                          isCompleted
+   918→                            ? 'bg-emerald-100 dark:bg-emerald-900/40'
+   919→                            : 'bg-[#2d5bff]/10 dark:bg-[#2d5bff]/20'
+   920→                        }`}
+   921→                      >
+   922→                        <span
+   923→                          className={`ms !text-[20px] ${
+   924→                            isCompleted
+   925→                              ? 'text-emerald-600 dark:text-emerald-400'
+   926→                              : 'text-[#2d5bff]'
+   927→                          }`}
+   928→                        >
+   929→                          {isCompleted ? 'check_circle' : (goal.icon || 'flag')}
+   930→                        </span>
+   931→                      </div>
+   932→                      <div className="flex-1 min-w-0">
+   933→                        <p className="text-sm font-semibold text-[var(--sp-on-surface)] truncate">
+   934→                          {goal.name}
+   935→                        </p>
+   936→                        <p className="text-[11px] text-[var(--sp-on-surface-variant)]">
+   937→                          {isBalanceHidden
+   938→                            ? '•••• / ••••'
+   939→                            : `${formatCurrency(goal.currentAmount, goal.currency)} / ${formatCurrency(goal.targetAmount, goal.currency)}`}
+   940→                        </p>
+   941→                      </div>
+   942→                      <span
+   943→                        className={`text-xs font-bold ${
+   944→                          isCompleted
+   945→                            ? 'text-emerald-500'
+   946→                            : 'text-[#2d5bff]'
+   947→                        }`}
+   948→                      >
+   949→                        {Math.round(progress)}%
+   950→                      </span>
+   951→                    </div>
+   952→                    <div className="w-full h-2 rounded-full bg-[var(--sp-surface-container)] overflow-hidden">
+   953→                      <motion.div
+   954→                        className={`h-full rounded-full ${
+   955→                          isCompleted ? 'bg-emerald-500' : 'bg-[#2d5bff]'
+   956→                        }`}
+   957→                        initial={{ width: 0 }}
+   958→                        animate={{ width: `${Math.min(progress, 100)}%` }}
+   959→                        transition={{ delay: 0.5 + i * 0.08, duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
+   960→                      />
+   961→                    </div>
+   962→                  </motion.div>
+   963→                );
+   964→              })}
+   965→            </div>
+   966→          )}
+   967→        </motion.section>
+   968→
+   969→        {/* ─── Investments Overview ─────────────────────────────── */}
+   970→        <motion.section
+   971→          initial={{ opacity: 0, y: 20 }}
+   972→          animate={{ opacity: 1, y: 0 }}
+   973→          transition={{ delay: 0.45, duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+   974→        >
+   975→          <div className="flex items-center justify-between mb-4">
+   976→            <h3 className="text-sm font-bold text-[var(--sp-on-surface)]">Investments Overview</h3>
+   977→            <button
+   978→              onClick={() => setScreen('investments')}
+   979→              className="text-xs font-semibold text-[#2d5bff] touch-feedback"
+   980→            >
+   981→              View All
+   982→            </button>
+   983→          </div>
+   984→
+   985→          {investments.length === 0 ? (
+   986→            <div className="bg-[var(--sp-surface-container-lowest)] rounded-2xl standard-shadow p-6 flex flex-col items-center">
+   987→              <div className="w-14 h-14 rounded-full bg-[var(--sp-surface-container)] flex items-center justify-center mb-3">
+   988→                <span className="ms text-[var(--sp-outline)] !text-[24px]">show_chart</span>
+   989→              </div>
+   990→              <p className="text-sm font-medium text-[var(--sp-on-surface-variant)]">
+   991→                No investments yet
+   992→              </p>
+   993→              <p className="text-xs text-[var(--sp-outline)] mt-1 text-center">
+   994→                Start investing in Gold, Mutual Funds, and more
+   995→              </p>
+   996→            </div>
+   997→          ) : (
+   998→            <div className="grid grid-cols-2 gap-3">
+   999→              {investments.map((inv, i) => {
+  1000→                const isPositive = inv.changePercent >= 0;
+  1001→
+  1002→                return (
+  1003→                  <motion.div
+  1004→                    key={inv.id}
+  1005→                    className="bg-[var(--sp-surface-container-lowest)] rounded-2xl p-4 standard-shadow"
+  1006→                    initial={{ opacity: 0, y: 10 }}
+  1007→                    animate={{ opacity: 1, y: 0 }}
+  1008→                    transition={{ delay: 0.5 + i * 0.08, duration: 0.35 }}
+  1009→                  >
+  1010→                    <div className="flex items-center justify-between mb-3">
+  1011→                      <div
+  1012→                        className={`w-9 h-9 rounded-xl flex items-center justify-center ${
+  1013→                          inv.type === 'gold'
+  1014→                            ? 'bg-amber-100 dark:bg-amber-900/30'
+  1015→                            : 'bg-blue-100 dark:bg-blue-900/30'
+  1016→                        }`}
+  1017→                      >
+  1018→                        <span
+  1019→                          className={`ms !text-[18px] ${
+  1020→                            inv.type === 'gold'
+  1021→                              ? 'text-amber-600 dark:text-amber-400'
+  1022→                              : 'text-blue-600 dark:text-blue-400'
+  1023→                          }`}
+  1024→                        >
+  1025→                          {inv.type === 'gold' ? 'diamond' : 'monitoring'}
+  1026→                        </span>
+  1027→                      </div>
+  1028→                      <span
+  1029→                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+  1030→                          isPositive
+  1031→                            ? 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400'
+  1032→                            : 'bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400'
+  1033→                        }`}
+  1034→                      >
+  1035→                        {isPositive ? '+' : ''}
+  1036→                        {inv.changePercent.toFixed(2)}%
+  1037→                      </span>
+  1038→                    </div>
+  1039→
+  1040→                    <p className="text-xs font-semibold text-[var(--sp-on-surface)] truncate mb-0.5">
+  1041→                      {inv.name}
+  1042→                    </p>
+  1043→                    <p className="text-[10px] text-[var(--sp-on-surface-variant)] mb-2">
+  1044→                      {inv.symbol}
+  1045→                    </p>
+  1046→
+  1047→                    <MiniBarChart changePercent={inv.changePercent} />
+  1048→
+  1049→                    <div className="mt-2 pt-2 border-t border-[var(--sp-outline-variant)]/30">
+  1050→                      <p className="text-sm font-bold text-[var(--sp-on-surface)]">
+  1051→                        {isBalanceHidden ? '••••' : formatCurrency(inv.amount, 'IDR')}
+  1052→                      </p>
+  1053→                    </div>
+  1054→                  </motion.div>
+  1055→                );
+  1056→              })}
+  1057→            </div>
+  1058→          )}
+  1059→        </motion.section>
+  1060→
+  1061→        {/* ─── Marketing Tip Card ───────────────────────────────── */}
+  1062→        <motion.div
+  1063→          className="bg-gradient-to-r from-[#2d5bff]/5 to-[#7c4ce6]/5 rounded-2xl p-5 border border-[#2d5bff]/10"
+  1064→          initial={{ opacity: 0, y: 20 }}
+  1065→          animate={{ opacity: 1, y: 0 }}
+  1066→          transition={{ delay: 0.55, duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+  1067→        >
+  1068→          <div className="flex items-start gap-3">
+  1069→            <div className="w-10 h-10 rounded-xl bg-[#2d5bff]/10 flex items-center justify-center shrink-0 mt-0.5">
+  1070→              <span className="ms text-[#2d5bff] !text-[20px]">lightbulb</span>
+  1071→            </div>
+  1072→            <div className="flex-1">
+  1073→              <p className="text-sm font-bold text-[var(--sp-on-surface)] mb-1">
+  1074→                Smart Saving Tip
+  1075→              </p>
+  1076→              <p className="text-xs text-[var(--sp-on-surface-variant)] leading-relaxed">
+  1077→                Automate your savings with SigmaPay Auto-Save. Set a percentage of every incoming
+  1078→                transfer to go directly to your savings goals. Start with just 5% and watch your
+  1079→                savings grow effortlessly!
+  1080→              </p>
+  1081→              <button
+  1082→                onClick={() => setScreen('ai-chat')}
+  1083→                className="mt-3 text-xs font-semibold text-[#2d5bff] flex items-center gap-1 touch-feedback"
+  1084→              >
+  1085→                Learn more
+  1086→                <span className="ms !text-[14px]">arrow_forward</span>
+  1087→              </button>
+  1088→            </div>
+  1089→          </div>
+  1090→        </motion.div>
+  1091→      </div>
+  1092→    </main>
+  1093→  );
+  1094→}
