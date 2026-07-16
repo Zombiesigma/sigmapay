@@ -1,0 +1,1747 @@
+     1→'use client';
+     2→
+     3→import { useState, useMemo, useCallback } from 'react';
+     4→import { motion, AnimatePresence } from 'framer-motion';
+     5→import { useAppStore } from '@/store/useAppStore';
+     6→import {
+     7→  createTransaction,
+     8→  updateWalletBalance,
+     9→  formatCurrency,
+    10→  generateRefId,
+    11→  searchUsers,
+    12→} from '@/services/firebase';
+    13→import type { Transaction, Wallet, UserProfile } from '@/types';
+    14→
+    15→// ============================================================
+    16→// 1. QrisScannerScreen
+    17→// ============================================================
+    18→
+    19→export function QrisScannerScreen() {
+    20→  const [flashOn, setFlashOn] = useState(false);
+    21→  const setScreen = useAppStore((s) => s.setScreen);
+    22→  const goBack = useAppStore((s) => s.goBack);
+    23→
+    24→  return (
+    25→    <motion.div
+    26→      initial={{ opacity: 0 }}
+    27→      animate={{ opacity: 1 }}
+    28→      exit={{ opacity: 0 }}
+    29→      className="relative flex flex-col h-full bg-black"
+    30→    >
+    31→      {/* Header */}
+    32→      <div className="relative z-10 flex items-center justify-between px-4 pt-4 pb-2">
+    33→        <button
+    34→          onClick={goBack}
+    35→          className="touch-feedback w-10 h-10 rounded-full bg-white/10 flex items-center justify-center"
+    36→          aria-label="Go back"
+    37→        >
+    38→          <span className="ms text-white">arrow_back</span>
+    39→        </button>
+    40→        <span className="text-white font-semibold text-base tracking-wide">Scan QRIS</span>
+    41→        <button
+    42→          onClick={goBack}
+    43→          className="touch-feedback w-10 h-10 rounded-full bg-white/10 flex items-center justify-center"
+    44→          aria-label="Close scanner"
+    45→        >
+    46→          <span className="ms text-white">close</span>
+    47→        </button>
+    48→      </div>
+    49→
+    50→      {/* Camera placeholder */}
+    51→      <div className="flex-1 relative flex items-center justify-center bg-black/90">
+    52→        {/* Simulated camera grain effect */}
+    53→        <div className="absolute inset-0 opacity-10 bg-[radial-gradient(circle_at_50%_50%,rgba(255,255,255,0.03)_1px,transparent_1px)] bg-[length:4px_4px]" />
+    54→
+    55→        {/* Viewfinder container */}
+    56→        <div className="relative" style={{ width: 280, height: 280 }}>
+    57→          {/* Corner brackets */}
+    58→          {/* Top-left */}
+    59→          <div className="absolute top-0 left-0 w-8 h-8 border-t-[3px] border-l-[3px] border-white rounded-tl-lg" />
+    60→          {/* Top-right */}
+    61→          <div className="absolute top-0 right-0 w-8 h-8 border-t-[3px] border-r-[3px] border-white rounded-tr-lg" />
+    62→          {/* Bottom-left */}
+    63→          <div className="absolute bottom-0 left-0 w-8 h-8 border-b-[3px] border-l-[3px] border-white rounded-bl-lg" />
+    64→          {/* Bottom-right */}
+    65→          <div className="absolute bottom-0 right-0 w-8 h-8 border-b-[3px] border-r-[3px] border-white rounded-br-lg" />
+    66→
+    67→          {/* Scanning line */}
+    68→          <div className="absolute left-2 right-2 h-[2px] scanning-line">
+    69→            <div className="w-full h-full qris-gradient rounded-full shadow-[0_0_12px_rgba(0,64,223,0.6)]" />
+    70→          </div>
+    71→
+    72→          {/* Subtle crosshair in center */}
+    73→          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-6 h-6 opacity-20">
+    74→            <div className="absolute top-1/2 left-0 right-0 h-[1px] bg-white" />
+    75→            <div className="absolute left-1/2 top-0 bottom-0 w-[1px] bg-white" />
+    76→          </div>
+    77→        </div>
+    78→
+    79→        {/* Corner dim overlays */}
+    80→        <div className="absolute inset-0 pointer-events-none">
+    81→          {/* Top bar */}
+    82→          <div className="absolute top-0 left-0 right-0 h-[calc(50%-140px-16px)] bg-gradient-to-b from-black/70 to-transparent" />
+    83→          {/* Bottom bar */}
+    84→          <div className="absolute bottom-0 left-0 right-0 h-[calc(50%-140px-16px)] bg-gradient-to-t from-black/70 to-transparent" />
+    85→          {/* Left bar */}
+    86→          <div className="absolute top-[calc(50%-140px)] left-0 bottom-[calc(50%-140px)] w-[calc(50%-140px)] bg-black/50" />
+    87→          {/* Right bar */}
+    88→          <div className="absolute top-[calc(50%-140px)] right-0 bottom-[calc(50%-140px)] w-[calc(50%-140px)] bg-black/50" />
+    89→        </div>
+    90→      </div>
+    91→
+    92→      {/* Bottom controls */}
+    93→      <div className="relative z-10 px-6 pb-4 pt-6 space-y-4">
+    94→        {/* Control buttons */}
+    95→        <div className="flex items-center justify-center gap-8">
+    96→          <button
+    97→            onClick={() => setFlashOn(!flashOn)}
+    98→            className="touch-feedback flex flex-col items-center gap-1.5"
+    99→            aria-label="Toggle flashlight"
+   100→          >
+   101→            <div className={`w-14 h-14 rounded-2xl flex items-center justify-center transition-colors ${
+   102→              flashOn ? 'bg-yellow-400/20' : 'bg-white/10'
+   103→            }`}>
+   104→              <span className={`ms ${flashOn ? 'text-yellow-400 ms-filled' : 'text-white'}`}>
+   105→                {flashOn ? 'flashlight_on' : 'flashlight_off'}
+   106→              </span>
+   107→            </div>
+   108→            <span className="text-white/60 text-xs font-medium">Flash</span>
+   109→          </button>
+   110→
+   111→          <button
+   112→            className="touch-feedback flex flex-col items-center gap-1.5"
+   113→            aria-label="Upload QR image"
+   114→          >
+   115→            <div className="w-14 h-14 rounded-2xl bg-white/10 flex items-center justify-center">
+   116→              <span className="ms text-white">photo_library</span>
+   117→            </div>
+   118→            <span className="text-white/60 text-xs font-medium">Upload</span>
+   119→          </button>
+   120→
+   121→          <button
+   122→            onClick={() => setScreen('payments')}
+   123→            className="touch-feedback flex flex-col items-center gap-1.5"
+   124→            aria-label="My QR code"
+   125→          >
+   126→            <div className="w-14 h-14 rounded-2xl bg-white/10 flex items-center justify-center">
+   127→              <span className="ms text-white">qr_code_2</span>
+   128→            </div>
+   129→            <span className="text-white/60 text-xs font-medium">My QR</span>
+   130→          </button>
+   131→        </div>
+   132→
+   133→        {/* Bottom hint glass card */}
+   134→        <motion.div
+   135→          initial={{ y: 20, opacity: 0 }}
+   136→          animate={{ y: 0, opacity: 1 }}
+   137→          transition={{ delay: 0.3 }}
+   138→          className="rounded-2xl p-4 glass-card bg-white/10 backdrop-blur-xl border border-white/15"
+   139→        >
+   140→          <div className="flex items-center gap-3">
+   141→            <div className="w-10 h-10 rounded-xl qris-gradient flex items-center justify-center shrink-0">
+   142→              <span className="ms-filled text-white text-[20px]">bolt</span>
+   143→            </div>
+   144→            <div>
+   145→              <p className="text-white font-semibold text-sm">Fast &amp; Secure</p>
+   146→              <p className="text-white/50 text-xs mt-0.5">Scan any QRIS code to pay instantly</p>
+   147→            </div>
+   148→          </div>
+   149→        </motion.div>
+   150→      </div>
+   151→    </motion.div>
+   152→  );
+   153→}
+   154→
+   155→// ============================================================
+   156→// 2. PaymentConfirmationScreen
+   157→// ============================================================
+   158→
+   159→export function PaymentConfirmationScreen() {
+   160→  const { goBack, setScreen, navigationData, wallets, currentUser } = useAppStore();
+   161→  const [amount, setAmount] = useState('');
+   162→  const [isLoading, setIsLoading] = useState(false);
+   163→  const [selectedWalletId, setSelectedWalletId] = useState<string | null>(null);
+   164→
+   165→  const merchantData = navigationData as {
+   166→    merchantName?: string;
+   167→    merchantLocation?: string;
+   168→    transactionId?: string;
+   169→    type?: string;
+   170→  } | undefined;
+   171→
+   172→  const defaultWallet = useMemo(() => {
+   173→    if (selectedWalletId) return wallets.find((w) => w.id === selectedWalletId);
+   174→    return wallets.find((w) => w.isDefault) || wallets[0] || null;
+   175→  }, [wallets, selectedWalletId]);
+   176→
+   177→  const activeWalletId = selectedWalletId || defaultWallet?.id || '';
+   178→
+   179→  const numericAmount = parseFloat(amount) || 0;
+   180→  const fee = numericAmount > 0 ? 0 : 0;
+   181→  const total = numericAmount + fee;
+   182→
+   183→  const handlePayNow = useCallback(async () => {
+   184→    if (numericAmount <= 0 || !currentUser || !defaultWallet) return;
+   185→
+   186→    setIsLoading(true);
+   187→    try {
+   188→      const txn = await createTransaction({
+   189→        userId: currentUser.uid,
+   190→        type: 'qris',
+   191→        amount: numericAmount,
+   192→        currency: defaultWallet.currency,
+   193→        description: `Payment to ${merchantData?.merchantName || 'Merchant'}`,
+   194→        merchantName: merchantData?.merchantName || 'Merchant',
+   195→        category: 'payment',
+   196→        walletId: defaultWallet.id,
+   197→        walletType: defaultWallet.type,
+   198→        status: 'completed',
+   199→        referenceId: generateRefId(),
+   200→      });
+   201→
+   202→      setScreen('payment-success', {
+   203→        transaction: txn,
+   204→        remainingBalance: defaultWallet.balance - numericAmount,
+   205→      });
+   206→    } catch {
+   207→      setIsLoading(false);
+   208→    }
+   209→  }, [numericAmount, currentUser, defaultWallet, merchantData, setScreen]);
+   210→
+   211→  return (
+   212→    <motion.div
+   213→      initial={{ opacity: 0, y: 20 }}
+   214→      animate={{ opacity: 1, y: 0 }}
+   215→      exit={{ opacity: 0, y: -20 }}
+   216→      className="flex flex-col h-full bg-[var(--sp-surface)]"
+   217→    >
+   218→      {/* Header */}
+   219→      <header className="flex items-center gap-3 px-4 pt-4 pb-2">
+   220→        <button
+   221→          onClick={goBack}
+   222→          className="touch-feedback w-10 h-10 rounded-full bg-[var(--sp-surface-container)] flex items-center justify-center"
+   223→          aria-label="Go back"
+   224→        >
+   225→          <span className="ms text-[var(--sp-on-surface)]">arrow_back</span>
+   226→        </button>
+   227→        <span className="font-bold text-lg text-[var(--sp-on-surface)] tracking-tight">SigmaPay</span>
+   228→      </header>
+   229→
+   230→      {/* Scrollable content */}
+   231→      <div className="flex-1 overflow-y-auto no-scrollbar px-4 pb-28">
+   232→        {/* Merchant info */}
+   233→        <motion.div
+   234→          initial={{ opacity: 0, y: 16 }}
+   235→          animate={{ opacity: 1, y: 0 }}
+   236→          transition={{ delay: 0.1 }}
+   237→          className="flex flex-col items-center pt-6 pb-8"
+   238→        >
+   239→          <div className="w-16 h-16 rounded-2xl bg-[var(--sp-surface-container)] flex items-center justify-center mb-4 standard-shadow">
+   240→            <span className="ms-filled text-[var(--sp-primary)] text-[32px]">storefront</span>
+   241→          </div>
+   242→          <h2 className="font-bold text-xl text-[var(--sp-on-surface)]">
+   243→            {merchantData?.merchantName || 'Merchant Store'}
+   244→          </h2>
+   245→          <div className="flex items-center gap-1.5 mt-1.5 text-[var(--sp-on-surface-variant)]">
+   246→            <span className="ms text-sm">location_on</span>
+   247→            <span className="text-sm">
+   248→              {merchantData?.merchantLocation || 'Jakarta, Indonesia'}
+   249→            </span>
+   250→          </div>
+   251→          <span className="text-xs text-[var(--sp-outline)] mt-1.5 font-mono">
+   252→            ID: {merchantData?.transactionId || generateRefId()}
+   253→          </span>
+   254→        </motion.div>
+   255→
+   256→        {/* Amount entry */}
+   257→        <motion.div
+   258→          initial={{ opacity: 0, y: 16 }}
+   259→          animate={{ opacity: 1, y: 0 }}
+   260→          transition={{ delay: 0.2 }}
+   261→          className="bg-[var(--sp-surface-container-lowest)] rounded-2xl p-5 standard-shadow mb-4"
+   262→        >
+   263→          <label className="text-xs font-semibold text-[var(--sp-on-surface-variant)] tracking-widest uppercase mb-3 block">
+   264→            Enter Amount
+   265→          </label>
+   266→          <div className="flex items-center gap-2">
+   267→            <span className="text-2xl font-bold text-[var(--sp-on-surface)]">
+   268→              {defaultWallet?.currency === 'IDR' ? 'Rp' : '$'}
+   269→            </span>
+   270→            <input
+   271→              type="number"
+   272→              inputMode="decimal"
+   273→              placeholder="0"
+   274→              value={amount}
+   275→              onChange={(e) => setAmount(e.target.value)}
+   276→              className="flex-1 text-3xl font-bold text-[var(--sp-on-surface)] bg-transparent outline-none placeholder:text-[var(--sp-outline-variant)] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+   277→            />
+   278→          </div>
+   279→
+   280→          {/* Fee + QRIS Verified */}
+   281→          <div className="flex items-center justify-between mt-4 pt-3 border-t border-[var(--sp-outline-variant)]">
+   282→            <span className="text-sm text-[var(--sp-on-surface-variant)]">Transaction Fee</span>
+   283→            <span className="text-sm font-semibold text-[var(--sp-secondary)]">Free</span>
+   284→          </div>
+   285→          <div className="flex items-center justify-center mt-4">
+   286→            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200">
+   287→              <span className="ms-filled text-emerald-600 text-sm">verified</span>
+   288→              <span className="text-xs font-semibold text-emerald-700">QRIS Verified</span>
+   289→            </div>
+   290→          </div>
+   291→        </motion.div>
+   292→
+   293→        {/* Payment method selector */}
+   294→        <motion.div
+   295→          initial={{ opacity: 0, y: 16 }}
+   296→          animate={{ opacity: 1, y: 0 }}
+   297→          transition={{ delay: 0.3 }}
+   298→          className="glass-card rounded-2xl p-4 standard-shadow mb-4"
+   299→        >
+   300→          <label className="text-xs font-semibold text-[var(--sp-on-surface-variant)] tracking-widest uppercase mb-3 block">
+   301→            Payment Method
+   302→          </label>
+   303→          <div className="space-y-2">
+   304→            {wallets.map((wallet) => (
+   305→              <button
+   306→                key={wallet.id}
+   307→                onClick={() => setSelectedWalletId(wallet.id)}
+   308→                className={`touch-feedback w-full flex items-center gap-3 p-3 rounded-xl transition-all ${
+   309→                  activeWalletId === wallet.id
+   310→                    ? 'bg-[var(--sp-primary)]/10 border-2 border-[var(--sp-primary)]'
+   311→                    : 'bg-[var(--sp-surface-container-low)] border-2 border-transparent'
+   312→                }`}
+   313→              >
+   314→                <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${
+   315→                  activeWalletId === wallet.id
+   316→                    ? 'qris-gradient'
+   317→                    : 'bg-[var(--sp-surface-container)]'
+   318→                }`}>
+   319→                  <span className={`ms-filled text-lg ${
+   320→                    activeWalletId === wallet.id ? 'text-white' : 'text-[var(--sp-on-surface-variant)]'
+   321→                  }`}>
+   322→                    {wallet.type === 'idr' ? 'account_balance_wallet' : 
+   323→                     wallet.type === 'usd' ? 'currency_exchange' : 'savings'}
+   324→                  </span>
+   325→                </div>
+   326→                <div className="flex-1 text-left">
+   327→                  <p className="font-semibold text-sm text-[var(--sp-on-surface)]">{wallet.name}</p>
+   328→                  <p className="text-xs text-[var(--sp-on-surface-variant)]">{wallet.currency}</p>
+   329→                </div>
+   330→                <span className="font-bold text-sm text-[var(--sp-on-surface)]">
+   331→                  {formatCurrency(wallet.balance, wallet.currency)}
+   332→                </span>
+   333→              </button>
+   334→            ))}
+   335→          </div>
+   336→        </motion.div>
+   337→
+   338→        {/* Security badge */}
+   339→        <motion.div
+   340→          initial={{ opacity: 0 }}
+   341→          animate={{ opacity: 1 }}
+   342→          transition={{ delay: 0.4 }}
+   343→          className="flex items-center justify-center gap-2 py-2"
+   344→        >
+   345→          <span className="ms text-[var(--sp-outline)] text-lg">lock</span>
+   346→          <span className="text-xs text-[var(--sp-outline)]">
+   347→            Secured by 256-bit SSL encryption
+   348→          </span>
+   349→        </motion.div>
+   350→      </div>
+   351→
+   352→      {/* Fixed bottom button */}
+   353→      <div className="fixed bottom-0 left-0 right-0 p-4 pb-6 bg-gradient-to-t from-[var(--sp-surface)] via-[var(--sp-surface)] to-transparent">
+   354→        <motion.button
+   355→          whileTap={{ scale: 0.97 }}
+   356→          onClick={handlePayNow}
+   357→          disabled={numericAmount <= 0 || isLoading}
+   358→          className="touch-feedback w-full qris-gradient rounded-2xl py-4 px-6 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+   359→        >
+   360→          {isLoading ? (
+   361→            <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+   362→          ) : (
+   363→            <>
+   364→              <span className="text-white font-bold text-base">Pay Now</span>
+   365→              <span className="ms-filled text-white">arrow_forward</span>
+   366→            </>
+   367→          )}
+   368→        </motion.button>
+   369→      </div>
+   370→    </motion.div>
+   371→  );
+   372→}
+   373→
+   374→// ============================================================
+   375→// 3. PaymentSuccessScreen
+   376→// ============================================================
+   377→
+   378→export function PaymentSuccessScreen() {
+   379→  const { navigationData, setScreen, currentUser } = useAppStore();
+   380→
+   381→  const data = navigationData as {
+   382→    transaction?: Transaction;
+   383→    remainingBalance?: number;
+   384→  } | undefined;
+   385→
+   386→  const txn = data?.transaction;
+   387→  const remainingBalance = data?.remainingBalance ?? 0;
+   388→
+   389→  const formattedDate = txn
+   390→    ? new Date(txn.createdAt).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
+   391→    : '-';
+   392→  const formattedTime = txn
+   393→    ? new Date(txn.createdAt).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+   394→    : '-';
+   395→
+   396→  const handleShareReceipt = () => {
+   397→    if (navigator.share && txn) {
+   398→      navigator.share({
+   399→        title: 'SigmaPay Receipt',
+   400→        text: `Payment of ${formatCurrency(txn.amount, txn.currency)} to ${txn.merchantName || 'Merchant'} was successful. Ref: ${txn.referenceId}`,
+   401→      }).catch(() => {});
+   402→    }
+   403→  };
+   404→
+   405→  return (
+   406→    <motion.div
+   407→      initial={{ opacity: 0 }}
+   408→      animate={{ opacity: 1 }}
+   409→      exit={{ opacity: 0 }}
+   410→      className="flex flex-col h-full bg-[var(--sp-surface)]"
+   411→    >
+   412→      {/* Confetti canvas overlay */}
+   413→      <div className="confetti-canvas" />
+   414→
+   415→      <div className="flex-1 overflow-y-auto no-scrollbar px-4 pb-6">
+   416→        {/* Success checkmark */}
+   417→        <motion.div
+   418→          initial={{ scale: 0, opacity: 0 }}
+   419→          animate={{ scale: 1, opacity: 1 }}
+   420→          transition={{ type: 'spring', stiffness: 200, damping: 15, delay: 0.1 }}
+   421→          className="flex flex-col items-center pt-12 pb-6"
+   422→        >
+   423→          <div className="relative w-24 h-24">
+   424→            {/* Background circle */}
+   425→            <div className="absolute inset-0 rounded-full bg-emerald-100" />
+   426→            <motion.div
+   427→              initial={{ scale: 0 }}
+   428→              animate={{ scale: 1 }}
+   429→              transition={{ delay: 0.2, type: 'spring', stiffness: 150 }}
+   430→              className="absolute inset-0 rounded-full bg-emerald-500 flex items-center justify-center"
+   431→            >
+   432→              <svg width="48" height="48" viewBox="0 0 48 48" fill="none">
+   433→                <motion.path
+   434→                  d="M12 24L20 32L36 16"
+   435→                  stroke="white"
+   436→                  strokeWidth="4"
+   437→                  strokeLinecap="round"
+   438→                  strokeLinejoin="round"
+   439→                  className="animate-draw"
+   440→                />
+   441→              </svg>
+   442→            </motion.div>
+   443→          </div>
+   444→        </motion.div>
+   445→
+   446→        {/* Title */}
+   447→        <motion.div
+   448→          initial={{ opacity: 0, y: 10 }}
+   449→          animate={{ opacity: 1, y: 0 }}
+   450→          transition={{ delay: 0.4 }}
+   451→          className="text-center mb-6"
+   452→        >
+   453→          <h1 className="font-bold text-2xl text-[var(--sp-on-surface)]">Payment Successful</h1>
+   454→          <p className="text-sm text-[var(--sp-on-surface-variant)] mt-1">
+   455→            Your transaction has been processed
+   456→          </p>
+   457→        </motion.div>
+   458→
+   459→        {/* Amount card - glassmorphism */}
+   460→        <motion.div
+   461→          initial={{ opacity: 0, y: 16 }}
+   462→          animate={{ opacity: 1, y: 0 }}
+   463→          transition={{ delay: 0.5 }}
+   464→          className="glass-card rounded-2xl p-5 mb-3 premium-shadow text-center"
+   465→        >
+   466→          <p className="text-xs font-semibold text-[var(--sp-on-surface-variant)] tracking-widest uppercase mb-2">
+   467→            Total Paid
+   468→          </p>
+   469→          <p className="text-3xl font-extrabold text-[var(--sp-primary)]">
+   470→            {txn ? formatCurrency(txn.amount, txn.currency) : '-'}
+   471→          </p>
+   472→          <div className="flex items-center justify-center gap-1.5 mt-2">
+   473→            <span className="ms-filled text-emerald-600 text-sm">verified</span>
+   474→            <span className="text-xs font-medium text-emerald-600">QRIS Verified</span>
+   475→          </div>
+   476→        </motion.div>
+   477→
+   478→        {/* Receipt tear */}
+   479→        <div className="receipt-tear" />
+   480→
+   481→        {/* Receipt details */}
+   482→        <motion.div
+   483→          initial={{ opacity: 0, y: 16 }}
+   484→          animate={{ opacity: 1, y: 0 }}
+   485→          transition={{ delay: 0.6 }}
+   486→          className="bg-[var(--sp-surface-container-lowest)] rounded-2xl p-5 standard-shadow mt-3 mb-6"
+   487→        >
+   488→          <h3 className="font-bold text-sm text-[var(--sp-on-surface)] mb-4 flex items-center gap-2">
+   489→            <span className="ms text-[var(--sp-primary)]">receipt_long</span>
+   490→            Receipt Details
+   491→          </h3>
+   492→
+   493→          <div className="space-y-3.5">
+   494→            <div className="flex items-center justify-between">
+   495→              <span className="text-sm text-[var(--sp-on-surface-variant)]">Merchant</span>
+   496→              <span className="text-sm font-semibold text-[var(--sp-on-surface)]">
+   497→                {txn?.merchantName || 'Merchant'}
+   498→              </span>
+   499→            </div>
+   500→            <div className="h-[1px] bg-[var(--sp-outline-variant)]" />
+   501→            <div className="flex items-center justify-between">
+   502→              <span className="text-sm text-[var(--sp-on-surface-variant)]">Date</span>
+   503→              <span className="text-sm font-medium text-[var(--sp-on-surface)]">{formattedDate}</span>
+   504→            </div>
+   505→            <div className="h-[1px] bg-[var(--sp-outline-variant)]" />
+   506→            <div className="flex items-center justify-between">
+   507→              <span className="text-sm text-[var(--sp-on-surface-variant)]">Time</span>
+   508→              <span className="text-sm font-medium text-[var(--sp-on-surface)]">{formattedTime}</span>
+   509→            </div>
+   510→            <div className="h-[1px] bg-[var(--sp-outline-variant)]" />
+   511→            <div className="flex items-center justify-between">
+   512→              <span className="text-sm text-[var(--sp-on-surface-variant)]">Transaction ID</span>
+   513→              <span className="text-sm font-mono font-semibold text-[var(--sp-on-surface)]">
+   514→                {txn?.referenceId || '-'}
+   515→              </span>
+   516→            </div>
+   517→            <div className="h-[1px] bg-[var(--sp-outline-variant)]" />
+   518→            <div className="flex items-center justify-between">
+   519→              <span className="text-sm text-[var(--sp-on-surface-variant)]">Remaining Balance</span>
+   520→              <span className="text-sm font-bold text-[var(--sp-primary)]">
+   521→                {txn ? formatCurrency(remainingBalance, txn.currency) : '-'}
+   522→              </span>
+   523→            </div>
+   524→          </div>
+   525→        </motion.div>
+   526→
+   527→        {/* Action buttons */}
+   528→        <motion.div
+   529→          initial={{ opacity: 0, y: 16 }}
+   530→          animate={{ opacity: 1, y: 0 }}
+   531→          transition={{ delay: 0.7 }}
+   532→          className="space-y-3"
+   533→        >
+   534→          <motion.button
+   535→            whileTap={{ scale: 0.97 }}
+   536→            onClick={handleShareReceipt}
+   537→            className="touch-feedback w-full flex items-center justify-center gap-2 py-3.5 px-6 rounded-2xl bg-[var(--sp-surface-container)] standard-shadow"
+   538→          >
+   539→            <span className="ms text-[var(--sp-primary)]">share</span>
+   540→            <span className="font-semibold text-sm text-[var(--sp-primary)]">Share Receipt</span>
+   541→          </motion.button>
+   542→
+   543→          <motion.button
+   544→            whileTap={{ scale: 0.97 }}
+   545→            onClick={() => setScreen('dashboard')}
+   546→            className="touch-feedback w-full qris-gradient flex items-center justify-center gap-2 py-3.5 px-6 rounded-2xl premium-shadow"
+   547→          >
+   548→            <span className="ms-filled text-white">home</span>
+   549→            <span className="font-semibold text-sm text-white">Back to Home</span>
+   550→          </motion.button>
+   551→        </motion.div>
+   552→
+   553→        {/* Security badge */}
+   554→        <motion.div
+   555→          initial={{ opacity: 0 }}
+   556→          animate={{ opacity: 1 }}
+   557→          transition={{ delay: 0.8 }}
+   558→          className="flex items-center justify-center gap-2 py-4 mt-2"
+   559→        >
+   560→          <span className="ms text-[var(--sp-outline)] text-base">lock</span>
+   561→          <span className="text-xs text-[var(--sp-outline)]">
+   562→            End-to-end encrypted transaction
+   563→          </span>
+   564→        </motion.div>
+   565→      </div>
+   566→    </motion.div>
+   567→  );
+   568→}
+   569→
+   570→// ============================================================
+   571→// 4. TopupScreen
+   572→// ============================================================
+   573→
+   574→const QUICK_AMOUNTS = [50000, 100000, 200000, 500000, 1000000];
+   575→
+   576→export function TopupScreen() {
+   577→  const { goBack, wallets, currentUser, setScreen } = useAppStore();
+   578→  const [selectedWalletId, setSelectedWalletId] = useState<string>('');
+   579→  const [selectedAmount, setSelectedAmount] = useState<number | null>(null);
+   580→  const [customAmount, setCustomAmount] = useState('');
+   581→  const [paymentMethod, setPaymentMethod] = useState<'bank' | 'card' | 'ewallet'>('bank');
+   582→  const [isLoading, setIsLoading] = useState(false);
+   583→
+   584→  const selectedWallet = wallets.find((w) => w.id === selectedWalletId) || null;
+   585→  const activeAmount = selectedAmount ?? (parseFloat(customAmount) || 0);
+   586→
+   587→  const handleTopup = useCallback(async () => {
+   588→    if (activeAmount <= 0 || !currentUser || !selectedWallet) return;
+   589→
+   590→    setIsLoading(true);
+   591→    try {
+   592→      await createTransaction({
+   593→        userId: currentUser.uid,
+   594→        type: 'topup',
+   595→        amount: activeAmount,
+   596→        currency: selectedWallet.currency,
+   597→        description: `Top up ${selectedWallet.name}`,
+   598→        category: 'topup',
+   599→        walletId: selectedWallet.id,
+   600→        walletType: selectedWallet.type,
+   601→        status: 'completed',
+   602→        referenceId: generateRefId(),
+   603→      });
+   604→
+   605→      setScreen('payment-success', {
+   606→        transaction: {
+   607→          id: '',
+   608→          userId: currentUser.uid,
+   609→          type: 'topup',
+   610→          amount: activeAmount,
+   611→          currency: selectedWallet.currency,
+   612→          description: `Top up ${selectedWallet.name}`,
+   613→          category: 'topup',
+   614→          walletId: selectedWallet.id,
+   615→          walletType: selectedWallet.type,
+   616→          status: 'completed',
+   617→          referenceId: generateRefId(),
+   618→          createdAt: new Date().toISOString(),
+   619→        },
+   620→        remainingBalance: selectedWallet.balance + activeAmount,
+   621→      });
+   622→    } catch {
+   623→      setIsLoading(false);
+   624→    }
+   625→  }, [activeAmount, currentUser, selectedWallet, setScreen]);
+   626→
+   627→  return (
+   628→    <motion.div
+   629→      initial={{ opacity: 0, y: 20 }}
+   630→      animate={{ opacity: 1, y: 0 }}
+   631→      exit={{ opacity: 0, y: -20 }}
+   632→      className="flex flex-col h-full bg-[var(--sp-surface)]"
+   633→    >
+   634→      {/* Header */}
+   635→      <header className="flex items-center gap-3 px-4 pt-4 pb-3">
+   636→        <button
+   637→          onClick={goBack}
+   638→          className="touch-feedback w-10 h-10 rounded-full bg-[var(--sp-surface-container)] flex items-center justify-center"
+   639→          aria-label="Go back"
+   640→        >
+   641→          <span className="ms text-[var(--sp-on-surface)]">arrow_back</span>
+   642→        </button>
+   643→        <h1 className="font-bold text-lg text-[var(--sp-on-surface)]">Top Up</h1>
+   644→      </header>
+   645→
+   646→      {/* Content */}
+   647→      <div className="flex-1 overflow-y-auto no-scrollbar px-4 pb-28">
+   648→        {/* Select wallet */}
+   649→        <motion.div
+   650→          initial={{ opacity: 0, y: 12 }}
+   651→          animate={{ opacity: 1, y: 0 }}
+   652→          transition={{ delay: 0.1 }}
+   653→          className="mb-5"
+   654→        >
+   655→          <label className="text-xs font-semibold text-[var(--sp-on-surface-variant)] tracking-widest uppercase mb-2.5 block">
+   656→            Select Wallet
+   657→          </label>
+   658→          <div className="space-y-2">
+   659→            {wallets.map((wallet) => (
+   660→              <button
+   661→                key={wallet.id}
+   662→                onClick={() => {
+   663→                  setSelectedWalletId(wallet.id);
+   664→                  setSelectedAmount(null);
+   665→                  setCustomAmount('');
+   666→                }}
+   667→                className={`touch-feedback w-full flex items-center gap-3 p-3.5 rounded-xl transition-all ${
+   668→                  selectedWalletId === wallet.id
+   669→                    ? 'bg-[var(--sp-primary)]/10 border-2 border-[var(--sp-primary)]'
+   670→                    : 'bg-[var(--sp-surface-container-lowest)] border-2 border-transparent standard-shadow'
+   671→                }`}
+   672→              >
+   673→                <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${
+   674→                  selectedWalletId === wallet.id
+   675→                    ? 'qris-gradient'
+   676→                    : 'bg-[var(--sp-surface-container)]'
+   677→                }`}>
+   678→                  <span className={`ms-filled text-lg ${
+   679→                    selectedWalletId === wallet.id ? 'text-white' : 'text-[var(--sp-on-surface-variant)]'
+   680→                  }`}>
+   681→                    {wallet.type === 'idr' ? 'account_balance_wallet' : 
+   682→                     wallet.type === 'usd' ? 'currency_exchange' :
+   683→                     wallet.type === 'savings' ? 'savings' : 'account_balance'}
+   684→                  </span>
+   685→                </div>
+   686→                <div className="flex-1 text-left">
+   687→                  <p className="font-semibold text-sm text-[var(--sp-on-surface)]">{wallet.name}</p>
+   688→                  <p className="text-xs text-[var(--sp-on-surface-variant)]">{wallet.currency} Wallet</p>
+   689→                </div>
+   690→                <span className="text-sm font-medium text-[var(--sp-on-surface-variant)]">
+   691→                  {formatCurrency(wallet.balance, wallet.currency)}
+   692→                </span>
+   693→              </button>
+   694→            ))}
+   695→          </div>
+   696→        </motion.div>
+   697→
+   698→        {/* Quick amount buttons */}
+   699→        {selectedWallet && (
+   700→          <motion.div
+   701→            initial={{ opacity: 0, y: 12 }}
+   702→            animate={{ opacity: 1, y: 0 }}
+   703→            transition={{ delay: 0.2 }}
+   704→            className="mb-5"
+   705→          >
+   706→            <label className="text-xs font-semibold text-[var(--sp-on-surface-variant)] tracking-widest uppercase mb-2.5 block">
+   707→              Quick Amount
+   708→            </label>
+   709→            <div className="grid grid-cols-3 gap-2">
+   710→              {QUICK_AMOUNTS.map((amt) => (
+   711→                <button
+   712→                  key={amt}
+   713→                  onClick={() => {
+   714→                    setSelectedAmount(amt);
+   715→                    setCustomAmount('');
+   716→                  }}
+   717→                  className={`touch-feedback py-3 px-3 rounded-xl text-sm font-semibold transition-all ${
+   718→                    selectedAmount === amt
+   719→                      ? 'qris-gradient text-white premium-shadow'
+   720→                      : 'bg-[var(--sp-surface-container-lowest)] text-[var(--sp-on-surface)] standard-shadow border border-[var(--sp-outline-variant)]'
+   721→                  }`}
+   722→                >
+   723→                  {amt >= 1000000
+   724→                    ? `${amt / 1000000}M`
+   725→                    : `${amt / 1000}k`}
+   726→                </button>
+   727→              ))}
+   728→            </div>
+   729→          </motion.div>
+   730→        )}
+   731→
+   732→        {/* Custom amount */}
+   733→        {selectedWallet && (
+   734→          <motion.div
+   735→            initial={{ opacity: 0, y: 12 }}
+   736→            animate={{ opacity: 1, y: 0 }}
+   737→            transition={{ delay: 0.3 }}
+   738→            className="mb-5"
+   739→          >
+   740→            <label className="text-xs font-semibold text-[var(--sp-on-surface-variant)] tracking-widest uppercase mb-2.5 block">
+   741→              Custom Amount
+   742→            </label>
+   743→            <div className="bg-[var(--sp-surface-container-lowest)] rounded-xl p-4 standard-shadow">
+   744→              <div className="flex items-center gap-2">
+   745→                <span className="text-xl font-bold text-[var(--sp-on-surface-variant)]">Rp</span>
+   746→                <input
+   747→                  type="number"
+   748→                  inputMode="numeric"
+   749→                  placeholder="Enter amount"
+   750→                  value={customAmount}
+   751→                  onChange={(e) => {
+   752→                    setCustomAmount(e.target.value);
+   753→                    setSelectedAmount(null);
+   754→                  }}
+   755→                  className="flex-1 text-xl font-bold text-[var(--sp-on-surface)] bg-transparent outline-none placeholder:text-[var(--sp-outline-variant)] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+   756→                />
+   757→              </div>
+   758→            </div>
+   759→          </motion.div>
+   760→        )}
+   761→
+   762→        {/* Payment method */}
+   763→        {selectedWallet && (
+   764→          <motion.div
+   765→            initial={{ opacity: 0, y: 12 }}
+   766→            animate={{ opacity: 1, y: 0 }}
+   767→            transition={{ delay: 0.4 }}
+   768→          >
+   769→            <label className="text-xs font-semibold text-[var(--sp-on-surface-variant)] tracking-widest uppercase mb-2.5 block">
+   770→              Payment Method
+   771→            </label>
+   772→            <div className="space-y-2">
+   773→              {([
+   774→                { key: 'bank' as const, icon: 'account_balance', label: 'Bank Transfer', desc: 'Virtual Account' },
+   775→                { key: 'card' as const, icon: 'credit_card', label: 'Debit / Credit Card', desc: 'Visa, Mastercard' },
+   776→                { key: 'ewallet' as const, icon: 'wallet', label: 'E-Wallet', desc: 'GoPay, OVO, Dana' },
+   777→              ]).map((method) => (
+   778→                <button
+   779→                  key={method.key}
+   780→                  onClick={() => setPaymentMethod(method.key)}
+   781→                  className={`touch-feedback w-full flex items-center gap-3 p-3.5 rounded-xl transition-all ${
+   782→                    paymentMethod === method.key
+   783→                      ? 'bg-[var(--sp-primary)]/10 border-2 border-[var(--sp-primary)]'
+   784→                      : 'bg-[var(--sp-surface-container-lowest)] border-2 border-transparent standard-shadow'
+   785→                  }`}
+   786→                >
+   787→                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${
+   788→                    paymentMethod === method.key
+   789→                      ? 'qris-gradient'
+   790→                      : 'bg-[var(--sp-surface-container)]'
+   791→                  }`}>
+   792→                    <span className={`ms text-lg ${
+   793→                      paymentMethod === method.key ? 'text-white' : 'text-[var(--sp-on-surface-variant)]'
+   794→                    }`}>
+   795→                      {method.icon}
+   796→                    </span>
+   797→                  </div>
+   798→                  <div className="text-left">
+   799→                    <p className="font-semibold text-sm text-[var(--sp-on-surface)]">{method.label}</p>
+   800→                    <p className="text-xs text-[var(--sp-on-surface-variant)]">{method.desc}</p>
+   801→                  </div>
+   802→                  <div className="ml-auto">
+   803→                    <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${
+   804→                      paymentMethod === method.key
+   805→                        ? 'border-[var(--sp-primary)] bg-[var(--sp-primary)]'
+   806→                        : 'border-[var(--sp-outline-variant)]'
+   807→                    }`}>
+   808→                      {paymentMethod === method.key && (
+   809→                        <span className="ms text-white text-xs">check</span>
+   810→                      )}
+   811→                    </div>
+   812→                  </div>
+   813→                </button>
+   814→              ))}
+   815→            </div>
+   816→          </motion.div>
+   817→        )}
+   818→      </div>
+   819→
+   820→      {/* Fixed bottom button */}
+   821→      {selectedWallet && (
+   822→        <div className="fixed bottom-0 left-0 right-0 p-4 pb-6 bg-gradient-to-t from-[var(--sp-surface)] via-[var(--sp-surface)] to-transparent">
+   823→          <motion.button
+   824→            whileTap={{ scale: 0.97 }}
+   825→            onClick={handleTopup}
+   826→            disabled={activeAmount <= 0 || isLoading}
+   827→            className="touch-feedback w-full qris-gradient rounded-2xl py-4 px-6 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+   828→          >
+   829→            {isLoading ? (
+   830→              <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+   831→            ) : (
+   832→              <>
+   833→                <span className="ms-filled text-white">add</span>
+   834→                <span className="text-white font-bold text-base">
+   835→                  Top Up {activeAmount > 0 ? formatCurrency(activeAmount, selectedWallet.currency) : 'Now'}
+   836→                </span>
+   837→              </>
+   838→            )}
+   839→          </motion.button>
+   840→        </div>
+   841→      )}
+   842→    </motion.div>
+   843→  );
+   844→}
+   845→
+   846→// ============================================================
+   847→// 5. WithdrawScreen
+   848→// ============================================================
+   849→
+   850→export function WithdrawScreen() {
+   851→  const { goBack, wallets, currentUser, setScreen } = useAppStore();
+   852→  const [selectedWalletId, setSelectedWalletId] = useState<string>('');
+   853→  const [amount, setAmount] = useState('');
+   854→  const [isLoading, setIsLoading] = useState(false);
+   855→
+   856→  const selectedWallet = wallets.find((w) => w.id === selectedWalletId) || null;
+   857→  const numericAmount = parseFloat(amount) || 0;
+   858→  const hasBankAccount = true; // Simulated
+   859→
+   860→  const handleWithdraw = useCallback(async () => {
+   861→    if (numericAmount <= 0 || !currentUser || !selectedWallet) return;
+   862→    if (numericAmount > selectedWallet.balance) return;
+   863→
+   864→    setIsLoading(true);
+   865→    try {
+   866→      const txn = await createTransaction({
+   867→        userId: currentUser.uid,
+   868→        type: 'withdraw',
+   869→        amount: numericAmount,
+   870→        currency: selectedWallet.currency,
+   871→        description: 'Withdrawal to bank account',
+   872→        category: 'withdraw',
+   873→        walletId: selectedWallet.id,
+   874→        walletType: selectedWallet.type,
+   875→        status: 'completed',
+   876→        referenceId: generateRefId(),
+   877→      });
+   878→
+   879→      setScreen('payment-success', {
+   880→        transaction: txn,
+   881→        remainingBalance: selectedWallet.balance - numericAmount,
+   882→      });
+   883→    } catch {
+   884→      setIsLoading(false);
+   885→    }
+   886→  }, [numericAmount, currentUser, selectedWallet, setScreen]);
+   887→
+   888→  return (
+   889→    <motion.div
+   890→      initial={{ opacity: 0, y: 20 }}
+   891→      animate={{ opacity: 1, y: 0 }}
+   892→      exit={{ opacity: 0, y: -20 }}
+   893→      className="flex flex-col h-full bg-[var(--sp-surface)]"
+   894→    >
+   895→      {/* Header */}
+   896→      <header className="flex items-center gap-3 px-4 pt-4 pb-3">
+   897→        <button
+   898→          onClick={goBack}
+   899→          className="touch-feedback w-10 h-10 rounded-full bg-[var(--sp-surface-container)] flex items-center justify-center"
+   900→          aria-label="Go back"
+   901→        >
+   902→          <span className="ms text-[var(--sp-on-surface)]">arrow_back</span>
+   903→        </button>
+   904→        <h1 className="font-bold text-lg text-[var(--sp-on-surface)]">Withdraw</h1>
+   905→      </header>
+   906→
+   907→      {/* Content */}
+   908→      <div className="flex-1 overflow-y-auto no-scrollbar px-4 pb-28">
+   909→        {/* Select source wallet */}
+   910→        <motion.div
+   911→          initial={{ opacity: 0, y: 12 }}
+   912→          animate={{ opacity: 1, y: 0 }}
+   913→          transition={{ delay: 0.1 }}
+   914→          className="mb-5"
+   915→        >
+   916→          <label className="text-xs font-semibold text-[var(--sp-on-surface-variant)] tracking-widest uppercase mb-2.5 block">
+   917→            Source Wallet
+   918→          </label>
+   919→          <div className="space-y-2">
+   920→            {wallets.map((wallet) => (
+   921→              <button
+   922→                key={wallet.id}
+   923→                onClick={() => {
+   924→                  setSelectedWalletId(wallet.id);
+   925→                  setAmount('');
+   926→                }}
+   927→                className={`touch-feedback w-full flex items-center gap-3 p-3.5 rounded-xl transition-all ${
+   928→                  selectedWalletId === wallet.id
+   929→                    ? 'bg-[var(--sp-primary)]/10 border-2 border-[var(--sp-primary)]'
+   930→                    : 'bg-[var(--sp-surface-container-lowest)] border-2 border-transparent standard-shadow'
+   931→                }`}
+   932→              >
+   933→                <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${
+   934→                  selectedWalletId === wallet.id
+   935→                    ? 'qris-gradient'
+   936→                    : 'bg-[var(--sp-surface-container)]'
+   937→                }`}>
+   938→                  <span className={`ms-filled text-lg ${
+   939→                    selectedWalletId === wallet.id ? 'text-white' : 'text-[var(--sp-on-surface-variant)]'
+   940→                  }`}>
+   941→                    {wallet.type === 'idr' ? 'account_balance_wallet' : 
+   942→                     wallet.type === 'usd' ? 'currency_exchange' : 'savings'}
+   943→                  </span>
+   944→                </div>
+   945→                <div className="flex-1 text-left">
+   946→                  <p className="font-semibold text-sm text-[var(--sp-on-surface)]">{wallet.name}</p>
+   947→                  <p className="text-xs text-[var(--sp-on-surface-variant)]">{wallet.currency} Wallet</p>
+   948→                </div>
+   949→                <span className="text-sm font-bold text-[var(--sp-on-surface)]">
+   950→                  {formatCurrency(wallet.balance, wallet.currency)}
+   951→                </span>
+   952→              </button>
+   953→            ))}
+   954→          </div>
+   955→        </motion.div>
+   956→
+   957→        {/* Bank account */}
+   958→        <motion.div
+   959→          initial={{ opacity: 0, y: 12 }}
+   960→          animate={{ opacity: 1, y: 0 }}
+   961→          transition={{ delay: 0.2 }}
+   962→          className="mb-5"
+   963→        >
+   964→          <label className="text-xs font-semibold text-[var(--sp-on-surface-variant)] tracking-widest uppercase mb-2.5 block">
+   965→            Bank Account
+   966→          </label>
+   967→          {hasBankAccount ? (
+   968→            <div className="bg-[var(--sp-surface-container-lowest)] rounded-xl p-4 standard-shadow">
+   969→              <div className="flex items-center gap-3">
+   970→                <div className="w-12 h-12 rounded-xl bg-blue-50 flex items-center justify-center">
+   971→                  <span className="ms text-blue-600 text-2xl">account_balance</span>
+   972→                </div>
+   973→                <div className="flex-1">
+   974→                  <p className="font-semibold text-sm text-[var(--sp-on-surface)]">BCA - ****4521</p>
+   975→                  <p className="text-xs text-[var(--sp-on-surface-variant)] mt-0.5">John Doe</p>
+   976→                </div>
+   977→                <button className="touch-feedback text-xs font-semibold text-[var(--sp-primary)] px-3 py-1.5 rounded-lg bg-[var(--sp-primary)]/10">
+   978→                  Change
+   979→                </button>
+   980→              </div>
+   981→            </div>
+   982→          ) : (
+   983→            <button className="touch-feedback w-full bg-[var(--sp-surface-container-lowest)] rounded-xl p-4 standard-shadow flex items-center justify-center gap-2">
+   984→              <span className="ms text-[var(--sp-primary)]">add</span>
+   985→              <span className="font-semibold text-sm text-[var(--sp-primary)]">Add Bank Account</span>
+   986→            </button>
+   987→          )}
+   988→        </motion.div>
+   989→
+   990→        {/* Amount input */}
+   991→        {selectedWallet && (
+   992→          <motion.div
+   993→            initial={{ opacity: 0, y: 12 }}
+   994→            animate={{ opacity: 1, y: 0 }}
+   995→            transition={{ delay: 0.3 }}
+   996→            className="mb-5"
+   997→          >
+   998→            <label className="text-xs font-semibold text-[var(--sp-on-surface-variant)] tracking-widest uppercase mb-2.5 block">
+   999→              Amount
+  1000→            </label>
+  1001→            <div className="bg-[var(--sp-surface-container-lowest)] rounded-xl p-4 standard-shadow">
+  1002→              <div className="flex items-center gap-2 mb-2">
+  1003→                <span className="text-xl font-bold text-[var(--sp-on-surface-variant)]">
+  1004→                  {selectedWallet.currency === 'IDR' ? 'Rp' : '$'}
+  1005→                </span>
+  1006→                <input
+  1007→                  type="number"
+  1008→                  inputMode="numeric"
+  1009→                  placeholder="0"
+  1010→                  value={amount}
+  1011→                  onChange={(e) => setAmount(e.target.value)}
+  1012→                  className="flex-1 text-2xl font-bold text-[var(--sp-on-surface)] bg-transparent outline-none placeholder:text-[var(--sp-outline-variant)] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+  1013→                />
+  1014→              </div>
+  1015→              <div className="flex items-center justify-between pt-2 border-t border-[var(--sp-outline-variant)]">
+  1016→                <span className="text-xs text-[var(--sp-on-surface-variant)]">Available Balance</span>
+  1017→                <span className="text-sm font-bold text-[var(--sp-primary)]">
+  1018→                  {formatCurrency(selectedWallet.balance, selectedWallet.currency)}
+  1019→                </span>
+  1020→              </div>
+  1021→              {numericAmount > selectedWallet.balance && (
+  1022→                <p className="text-xs text-[var(--sp-error)] mt-2 font-medium">
+  1023→                  Amount exceeds available balance
+  1024→                </p>
+  1025→              )}
+  1026→            </div>
+  1027→            {/* Quick buttons */}
+  1028→            <div className="flex gap-2 mt-3">
+  1029→              {[25, 50, 75, 100].map((pct) => (
+  1030→                <button
+  1031→                  key={pct}
+  1032→                  onClick={() => setAmount(String(Math.floor(selectedWallet.balance * pct / 100)))}
+  1033→                  className="touch-feedback flex-1 py-2 rounded-lg bg-[var(--sp-surface-container)] text-xs font-semibold text-[var(--sp-on-surface-variant)]"
+  1034→                >
+  1035→                  {pct}%
+  1036→                </button>
+  1037→              ))}
+  1038→            </div>
+  1039→          </motion.div>
+  1040→        )}
+  1041→      </div>
+  1042→
+  1043→      {/* Fixed bottom button */}
+  1044→      {selectedWallet && (
+  1045→        <div className="fixed bottom-0 left-0 right-0 p-4 pb-6 bg-gradient-to-t from-[var(--sp-surface)] via-[var(--sp-surface)] to-transparent">
+  1046→          <motion.button
+  1047→            whileTap={{ scale: 0.97 }}
+  1048→            onClick={handleWithdraw}
+  1049→            disabled={numericAmount <= 0 || numericAmount > selectedWallet.balance || isLoading}
+  1050→            className="touch-feedback w-full qris-gradient rounded-2xl py-4 px-6 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+  1051→          >
+  1052→            {isLoading ? (
+  1053→              <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+  1054→            ) : (
+  1055→              <>
+  1056→                <span className="ms-filled text-white">arrow_upward</span>
+  1057→                <span className="text-white font-bold text-base">
+  1058→                  Withdraw {numericAmount > 0 ? formatCurrency(numericAmount, selectedWallet.currency) : 'Now'}
+  1059→                </span>
+  1060→              </>
+  1061→            )}
+  1062→          </motion.button>
+  1063→        </div>
+  1064→      )}
+  1065→    </motion.div>
+  1066→  );
+  1067→}
+  1068→
+  1069→// ============================================================
+  1070→// 6. TransferScreen
+  1071→// ============================================================
+  1072→
+  1073→export function TransferScreen() {
+  1074→  const { goBack, wallets, currentUser, setScreen } = useAppStore();
+  1075→  const [step, setStep] = useState<'select' | 'amount'>('select');
+  1076→  const [searchQuery, setSearchQuery] = useState('');
+  1077→  const [searchResults, setSearchResults] = useState<UserProfile[]>([]);
+  1078→  const [isSearching, setIsSearching] = useState(false);
+  1079→  const [selectedRecipient, setSelectedRecipient] = useState<UserProfile | null>(null);
+  1080→  const [selectedWalletId, setSelectedWalletId] = useState<string>('');
+  1081→  const [amount, setAmount] = useState('');
+  1082→  const [note, setNote] = useState('');
+  1083→  const [isLoading, setIsLoading] = useState(false);
+  1084→
+  1085→  const selectedWallet = wallets.find((w) => w.id === selectedWalletId) || null;
+  1086→  const numericAmount = parseFloat(amount) || 0;
+  1087→
+  1088→  // Mock recent contacts
+  1089→  const recentContacts: UserProfile[] = useMemo(() => {
+  1090→    if (searchQuery.length > 0) return searchResults;
+  1091→    return [
+  1092→      { uid: '1', email: 'alice@mail.com', phone: '081234', fullName: 'Alice Johnson', avatarUrl: '', kycStatus: 'verified', isVerified: true, createdAt: '', updatedAt: '' },
+  1093→      { uid: '2', email: 'bob@mail.com', phone: '082345', fullName: 'Bob Smith', avatarUrl: '', kycStatus: 'verified', isVerified: true, createdAt: '', updatedAt: '' },
+  1094→      { uid: '3', email: 'carol@mail.com', phone: '083456', fullName: 'Carol Davis', avatarUrl: '', kycStatus: 'verified', isVerified: true, createdAt: '', updatedAt: '' },
+  1095→    ];
+  1096→  }, [searchQuery, searchResults]);
+  1097→
+  1098→  const handleSearch = useCallback(async (query: string) => {
+  1099→    setSearchQuery(query);
+  1100→    if (query.length < 2) {
+  1101→      setSearchResults([]);
+  1102→      return;
+  1103→    }
+  1104→    setIsSearching(true);
+  1105→    try {
+  1106→      const results = await searchUsers(query);
+  1107→      setSearchResults(results);
+  1108→    } catch {
+  1109→      setSearchResults([]);
+  1110→    } finally {
+  1111→      setIsSearching(false);
+  1112→    }
+  1113→  }, []);
+  1114→
+  1115→  const handleSelectRecipient = (user: UserProfile) => {
+  1116→    setSelectedRecipient(user);
+  1117→    setStep('amount');
+  1118→  };
+  1119→
+  1120→  const handleSend = useCallback(async () => {
+  1121→    if (numericAmount <= 0 || !currentUser || !selectedWallet || !selectedRecipient) return;
+  1122→
+  1123→    setIsLoading(true);
+  1124→    try {
+  1125→      const txn = await createTransaction({
+  1126→        userId: currentUser.uid,
+  1127→        type: 'transfer_out',
+  1128→        amount: numericAmount,
+  1129→        currency: selectedWallet.currency,
+  1130→        description: note || `Transfer to ${selectedRecipient.fullName}`,
+  1131→        recipientId: selectedRecipient.uid,
+  1132→        recipientName: selectedRecipient.fullName,
+  1133→        category: 'transfer',
+  1134→        walletId: selectedWallet.id,
+  1135→        walletType: selectedWallet.type,
+  1136→        status: 'completed',
+  1137→        referenceId: generateRefId(),
+  1138→      });
+  1139→
+  1140→      setScreen('payment-success', {
+  1141→        transaction: {
+  1142→          ...txn,
+  1143→          merchantName: selectedRecipient.fullName,
+  1144→        },
+  1145→        remainingBalance: selectedWallet.balance - numericAmount,
+  1146→      });
+  1147→    } catch {
+  1148→      setIsLoading(false);
+  1149→    }
+  1150→  }, [numericAmount, currentUser, selectedWallet, selectedRecipient, note, setScreen]);
+  1151→
+  1152→  return (
+  1153→    <motion.div
+  1154→      initial={{ opacity: 0, y: 20 }}
+  1155→      animate={{ opacity: 1, y: 0 }}
+  1156→      exit={{ opacity: 0, y: -20 }}
+  1157→      className="flex flex-col h-full bg-[var(--sp-surface)]"
+  1158→    >
+  1159→      {/* Header */}
+  1160→      <header className="flex items-center gap-3 px-4 pt-4 pb-3">
+  1161→        {step === 'amount' ? (
+  1162→          <button
+  1163→            onClick={() => setStep('select')}
+  1164→            className="touch-feedback w-10 h-10 rounded-full bg-[var(--sp-surface-container)] flex items-center justify-center"
+  1165→            aria-label="Back to select"
+  1166→          >
+  1167→            <span className="ms text-[var(--sp-on-surface)]">arrow_back</span>
+  1168→          </button>
+  1169→        ) : (
+  1170→          <button
+  1171→            onClick={goBack}
+  1172→            className="touch-feedback w-10 h-10 rounded-full bg-[var(--sp-surface-container)] flex items-center justify-center"
+  1173→            aria-label="Go back"
+  1174→          >
+  1175→            <span className="ms text-[var(--sp-on-surface)]">arrow_back</span>
+  1176→          </button>
+  1177→        )}
+  1178→        <h1 className="font-bold text-lg text-[var(--sp-on-surface)]">Transfer</h1>
+  1179→      </header>
+  1180→
+  1181→      {/* Content */}
+  1182→      <div className="flex-1 overflow-y-auto no-scrollbar px-4 pb-28">
+  1183→        <AnimatePresence mode="wait">
+  1184→          {step === 'select' ? (
+  1185→            <motion.div
+  1186→              key="select-step"
+  1187→              initial={{ opacity: 0, x: -20 }}
+  1188→              animate={{ opacity: 1, x: 0 }}
+  1189→              exit={{ opacity: 0, x: 20 }}
+  1190→            >
+  1191→              {/* Search input */}
+  1192→              <div className="relative mb-5">
+  1193→                <span className="ms absolute left-3 top-1/2 -translate-y-1/2 text-[var(--sp-on-surface-variant)]">search</span>
+  1194→                <input
+  1195→                  type="text"
+  1196→                  placeholder="Search by name or email..."
+  1197→                  value={searchQuery}
+  1198→                  onChange={(e) => handleSearch(e.target.value)}
+  1199→                  className="w-full pl-11 pr-4 py-3 rounded-xl bg-[var(--sp-surface-container-lowest)] border border-[var(--sp-outline-variant)] text-sm text-[var(--sp-on-surface)] placeholder:text-[var(--sp-outline)] outline-none focus:border-[var(--sp-primary)] transition-colors"
+  1200→                />
+  1201→                {isSearching && (
+  1202→                  <div className="absolute right-3 top-1/2 -translate-y-1/2">
+  1203→                    <div className="w-4 h-4 border-2 border-[var(--sp-primary)]/30 border-t-[var(--sp-primary)] rounded-full animate-spin" />
+  1204→                  </div>
+  1205→                )}
+  1206→              </div>
+  1207→
+  1208→              {/* Recent contacts / Results */}
+  1209→              <div>
+  1210→                <h3 className="text-xs font-semibold text-[var(--sp-on-surface-variant)] tracking-widest uppercase mb-3">
+  1211→                  {searchQuery.length > 0 ? 'Search Results' : 'Recent Contacts'}
+  1212→                </h3>
+  1213→                {recentContacts.length === 0 ? (
+  1214→                  <div className="flex flex-col items-center py-12">
+  1215→                    <span className="ms text-4xl text-[var(--sp-outline-variant)] mb-3">person_search</span>
+  1216→                    <p className="text-sm text-[var(--sp-on-surface-variant)] text-center">
+  1217→                      {searchQuery.length > 0 ? 'No users found' : 'No recent contacts'}
+  1218→                    </p>
+  1219→                  </div>
+  1220→                ) : (
+  1221→                  <div className="space-y-2">
+  1222→                    {recentContacts.map((user) => (
+  1223→                      <motion.button
+  1224→                        key={user.uid}
+  1225→                        whileTap={{ scale: 0.98 }}
+  1226→                        onClick={() => handleSelectRecipient(user)}
+  1227→                        className="touch-feedback w-full flex items-center gap-3 p-3 rounded-xl bg-[var(--sp-surface-container-lowest)] standard-shadow"
+  1228→                      >
+  1229→                        <div className="w-11 h-11 rounded-full bg-[var(--sp-surface-container-high)] flex items-center justify-center shrink-0">
+  1230→                          {user.avatarUrl ? (
+  1231→                            <img src={user.avatarUrl} alt={user.fullName} className="w-full h-full rounded-full object-cover" />
+  1232→                          ) : (
+  1233→                            <span className="ms text-[var(--sp-primary)]">person</span>
+  1234→                          )}
+  1235→                        </div>
+  1236→                        <div className="flex-1 text-left min-w-0">
+  1237→                          <p className="font-semibold text-sm text-[var(--sp-on-surface)] truncate">{user.fullName}</p>
+  1238→                          <p className="text-xs text-[var(--sp-on-surface-variant)] truncate">{user.email}</p>
+  1239→                        </div>
+  1240→                        <span className="ms text-[var(--sp-outline)]">arrow_forward_ios</span>
+  1241→                      </motion.button>
+  1242→                    ))}
+  1243→                  </div>
+  1244→                )}
+  1245→              </div>
+  1246→            </motion.div>
+  1247→          ) : (
+  1248→            <motion.div
+  1249→              key="amount-step"
+  1250→              initial={{ opacity: 0, x: 20 }}
+  1251→              animate={{ opacity: 1, x: 0 }}
+  1252→              exit={{ opacity: 0, x: -20 }}
+  1253→            >
+  1254→              {/* Selected recipient */}
+  1255→              {selectedRecipient && (
+  1256→                <div className="flex items-center gap-3 mb-6 p-4 bg-[var(--sp-surface-container-lowest)] rounded-xl standard-shadow">
+  1257→                  <div className="w-12 h-12 rounded-full bg-[var(--sp-surface-container-high)] flex items-center justify-center shrink-0">
+  1258→                    {selectedRecipient.avatarUrl ? (
+  1259→                      <img src={selectedRecipient.avatarUrl} alt={selectedRecipient.fullName} className="w-full h-full rounded-full object-cover" />
+  1260→                    ) : (
+  1261→                      <span className="ms text-[var(--sp-primary)] text-[28px]">person</span>
+  1262→                    )}
+  1263→                  </div>
+  1264→                  <div className="flex-1 min-w-0">
+  1265→                    <p className="font-bold text-base text-[var(--sp-on-surface)] truncate">{selectedRecipient.fullName}</p>
+  1266→                    <p className="text-xs text-[var(--sp-on-surface-variant)] truncate">{selectedRecipient.email}</p>
+  1267→                  </div>
+  1268→                  {selectedRecipient.isVerified && (
+  1269→                    <span className="ms-filled text-blue-500">verified</span>
+  1270→                  )}
+  1271→                </div>
+  1272→              )}
+  1273→
+  1274→              {/* Select wallet */}
+  1275→              <div className="mb-5">
+  1276→                <label className="text-xs font-semibold text-[var(--sp-on-surface-variant)] tracking-widest uppercase mb-2.5 block">
+  1277→                  From Wallet
+  1278→                </label>
+  1279→                <div className="space-y-2">
+  1280→                  {wallets.map((wallet) => (
+  1281→                    <button
+  1282→                      key={wallet.id}
+  1283→                      onClick={() => setSelectedWalletId(wallet.id)}
+  1284→                      className={`touch-feedback w-full flex items-center gap-3 p-3 rounded-xl transition-all ${
+  1285→                        selectedWalletId === wallet.id
+  1286→                          ? 'bg-[var(--sp-primary)]/10 border-2 border-[var(--sp-primary)]'
+  1287→                          : 'bg-[var(--sp-surface-container-lowest)] border-2 border-transparent standard-shadow'
+  1288→                      }`}
+  1289→                    >
+  1290→                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${
+  1291→                        selectedWalletId === wallet.id
+  1292→                          ? 'qris-gradient'
+  1293→                          : 'bg-[var(--sp-surface-container)]'
+  1294→                      }`}>
+  1295→                        <span className={`ms-filled text-lg ${
+  1296→                          selectedWalletId === wallet.id ? 'text-white' : 'text-[var(--sp-on-surface-variant)]'
+  1297→                        }`}>
+  1298→                          {wallet.type === 'idr' ? 'account_balance_wallet' : 'savings'}
+  1299→                        </span>
+  1300→                      </div>
+  1301→                      <div className="flex-1 text-left">
+  1302→                        <p className="font-semibold text-sm text-[var(--sp-on-surface)]">{wallet.name}</p>
+  1303→                        <p className="text-xs text-[var(--sp-on-surface-variant)]">{wallet.currency}</p>
+  1304→                      </div>
+  1305→                      <span className="text-sm font-bold text-[var(--sp-on-surface)]">
+  1306→                        {formatCurrency(wallet.balance, wallet.currency)}
+  1307→                      </span>
+  1308→                    </button>
+  1309→                  ))}
+  1310→                </div>
+  1311→              </div>
+  1312→
+  1313→              {/* Amount */}
+  1314→              {selectedWallet && (
+  1315→                <div className="mb-5">
+  1316→                  <label className="text-xs font-semibold text-[var(--sp-on-surface-variant)] tracking-widest uppercase mb-2.5 block">
+  1317→                    Amount
+  1318→                  </label>
+  1319→                  <div className="bg-[var(--sp-surface-container-lowest)] rounded-xl p-5 standard-shadow text-center">
+  1320→                    <div className="flex items-center justify-center gap-2 mb-2">
+  1321→                      <span className="text-2xl font-bold text-[var(--sp-on-surface-variant)]">
+  1322→                        {selectedWallet.currency === 'IDR' ? 'Rp' : '$'}
+  1323→                      </span>
+  1324→                      <input
+  1325→                        type="number"
+  1326→                        inputMode="decimal"
+  1327→                        placeholder="0"
+  1328→                        value={amount}
+  1329→                        onChange={(e) => setAmount(e.target.value)}
+  1330→                        className="flex-1 max-w-[200px] text-3xl font-bold text-[var(--sp-on-surface)] bg-transparent outline-none text-center placeholder:text-[var(--sp-outline-variant)] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+  1331→                      />
+  1332→                    </div>
+  1333→                    <p className="text-xs text-[var(--sp-on-surface-variant)]">
+  1334→                      Balance: {formatCurrency(selectedWallet.balance, selectedWallet.currency)}
+  1335→                    </p>
+  1336→                    {numericAmount > selectedWallet.balance && (
+  1337→                      <p className="text-xs text-[var(--sp-error)] mt-1 font-medium">
+  1338→                        Insufficient balance
+  1339→                      </p>
+  1340→                    )}
+  1341→                  </div>
+  1342→                </div>
+  1343→              )}
+  1344→
+  1345→              {/* Note */}
+  1346→              {selectedWallet && (
+  1347→                <div className="mb-5">
+  1348→                  <label className="text-xs font-semibold text-[var(--sp-on-surface-variant)] tracking-widest uppercase mb-2.5 block">
+  1349→                    Note (optional)
+  1350→                  </label>
+  1351→                  <textarea
+  1352→                    placeholder="Add a message..."
+  1353→                    value={note}
+  1354→                    onChange={(e) => setNote(e.target.value)}
+  1355→                    rows={2}
+  1356→                    className="w-full px-4 py-3 rounded-xl bg-[var(--sp-surface-container-lowest)] border border-[var(--sp-outline-variant)] text-sm text-[var(--sp-on-surface)] placeholder:text-[var(--sp-outline)] outline-none focus:border-[var(--sp-primary)] transition-colors resize-none"
+  1357→                  />
+  1358→                </div>
+  1359→              )}
+  1360→            </motion.div>
+  1361→          )}
+  1362→        </AnimatePresence>
+  1363→      </div>
+  1364→
+  1365→      {/* Fixed bottom button */}
+  1366→      {step === 'amount' && selectedWallet && (
+  1367→        <div className="fixed bottom-0 left-0 right-0 p-4 pb-6 bg-gradient-to-t from-[var(--sp-surface)] via-[var(--sp-surface)] to-transparent">
+  1368→          <motion.button
+  1369→            whileTap={{ scale: 0.97 }}
+  1370→            onClick={handleSend}
+  1371→            disabled={numericAmount <= 0 || numericAmount > selectedWallet.balance || isLoading}
+  1372→            className="touch-feedback w-full qris-gradient rounded-2xl py-4 px-6 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+  1373→          >
+  1374→            {isLoading ? (
+  1375→              <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+  1376→            ) : (
+  1377→              <>
+  1378→                <span className="ms-filled text-white">send</span>
+  1379→                <span className="text-white font-bold text-base">Send Money</span>
+  1380→              </>
+  1381→            )}
+  1382→          </motion.button>
+  1383→        </div>
+  1384→      )}
+  1385→    </motion.div>
+  1386→  );
+  1387→}
+  1388→
+  1389→// ============================================================
+  1390→// 7. HistoryScreen
+  1391→// ============================================================
+  1392→
+  1393→type HistoryFilter = 'all' | 'income' | 'expense' | 'transfer';
+  1394→
+  1395→function getTransactionIcon(type: string): string {
+  1396→  switch (type) {
+  1397→    case 'topup': return 'add_circle';
+  1398→    case 'transfer_in': return 'arrow_downward';
+  1399→    case 'transfer_out': return 'arrow_upward';
+  1400→    case 'payment': case 'qris': return 'storefront';
+  1401→    case 'withdraw': return 'account_balance';
+  1402→    case 'split_bill': return 'group';
+  1403→    case 'invest': return 'trending_up';
+  1404→    case 'reward': return 'redeem';
+  1405→    default: return 'receipt';
+  1406→  }
+  1407→}
+  1408→
+  1409→function getTransactionColor(type: string): string {
+  1410→  switch (type) {
+  1411→    case 'topup': case 'transfer_in': case 'reward': return 'text-emerald-600';
+  1412→    case 'transfer_out': case 'payment': case 'qris': case 'withdraw': return 'text-red-500';
+  1413→    default: return 'text-[var(--sp-primary)]';
+  1414→  }
+  1415→}
+  1416→
+  1417→function isCredit(type: string): boolean {
+  1418→  return ['transfer_in', 'topup', 'reward'].includes(type);
+  1419→}
+  1420→
+  1421→function groupTransactionsByDate(transactions: Transaction[]): { label: string; items: Transaction[] }[] {
+  1422→  const now = new Date();
+  1423→  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  1424→  const yesterday = new Date(today.getTime() - 86400000);
+  1425→  const weekAgo = new Date(today.getTime() - 7 * 86400000);
+  1426→  const monthAgo = new Date(today.getTime() - 30 * 86400000);
+  1427→
+  1428→  const groups: Record<string, Transaction[]> = {
+  1429→    'Today': [],
+  1430→    'Yesterday': [],
+  1431→    'This Week': [],
+  1432→    'This Month': [],
+  1433→    'Earlier': [],
+  1434→  };
+  1435→
+  1436→  for (const txn of transactions) {
+  1437→    const date = new Date(txn.createdAt);
+  1438→    if (date >= today) {
+  1439→      groups['Today'].push(txn);
+  1440→    } else if (date >= yesterday) {
+  1441→      groups['Yesterday'].push(txn);
+  1442→    } else if (date >= weekAgo) {
+  1443→      groups['This Week'].push(txn);
+  1444→    } else if (date >= monthAgo) {
+  1445→      groups['This Month'].push(txn);
+  1446→    } else {
+  1447→      groups['Earlier'].push(txn);
+  1448→    }
+  1449→  }
+  1450→
+  1451→  return Object.entries(groups)
+  1452→    .filter(([, items]) => items.length > 0)
+  1453→    .map(([label, items]) => ({ label, items }));
+  1454→}
+  1455→
+  1456→export function HistoryScreen() {
+  1457→  const { transactions, goBack, setScreen } = useAppStore();
+  1458→  const [activeFilter, setActiveFilter] = useState<HistoryFilter>('all');
+  1459→  const [searchQuery, setSearchQuery] = useState('');
+  1460→  const [selectedTxn, setSelectedTxn] = useState<Transaction | null>(null);
+  1461→
+  1462→  const filteredTransactions = useMemo(() => {
+  1463→    let result = transactions;
+  1464→
+  1465→    if (activeFilter === 'income') {
+  1466→      result = result.filter((t) => isCredit(t.type));
+  1467→    } else if (activeFilter === 'expense') {
+  1468→      result = result.filter((t) => !isCredit(t.type) && !['transfer_in', 'transfer_out'].includes(t.type));
+  1469→    } else if (activeFilter === 'transfer') {
+  1470→      result = result.filter((t) => ['transfer_in', 'transfer_out'].includes(t.type));
+  1471→    }
+  1472→
+  1473→    if (searchQuery.trim()) {
+  1474→      const q = searchQuery.toLowerCase();
+  1475→      result = result.filter(
+  1476→        (t) =>
+  1477→          t.description.toLowerCase().includes(q) ||
+  1478→          t.merchantName?.toLowerCase().includes(q) ||
+  1479→          t.recipientName?.toLowerCase().includes(q) ||
+  1480→          t.referenceId.toLowerCase().includes(q)
+  1481→      );
+  1482→    }
+  1483→
+  1484→    return result;
+  1485→  }, [transactions, activeFilter, searchQuery]);
+  1486→
+  1487→  const grouped = useMemo(() => groupTransactionsByDate(filteredTransactions), [filteredTransactions]);
+  1488→
+  1489→  const filters: { key: HistoryFilter; label: string }[] = [
+  1490→    { key: 'all', label: 'All' },
+  1491→    { key: 'income', label: 'Income' },
+  1492→    { key: 'expense', label: 'Expense' },
+  1493→    { key: 'transfer', label: 'Transfer' },
+  1494→  ];
+  1495→
+  1496→  return (
+  1497→    <motion.div
+  1498→      initial={{ opacity: 0, y: 20 }}
+  1499→      animate={{ opacity: 1, y: 0 }}
+  1500→      exit={{ opacity: 0, y: -20 }}
+  1501→      className="flex flex-col h-full bg-[var(--sp-surface)]"
+  1502→    >
+  1503→      {/* Header */}
+  1504→      <header className="px-4 pt-4 pb-2">
+  1505→        <div className="flex items-center gap-3 mb-4">
+  1506→          <button
+  1507→            onClick={goBack}
+  1508→            className="touch-feedback w-10 h-10 rounded-full bg-[var(--sp-surface-container)] flex items-center justify-center"
+  1509→            aria-label="Go back"
+  1510→          >
+  1511→            <span className="ms text-[var(--sp-on-surface)]">arrow_back</span>
+  1512→          </button>
+  1513→          <h1 className="font-bold text-lg text-[var(--sp-on-surface)]">Transaction History</h1>
+  1514→        </div>
+  1515→
+  1516→        {/* Search */}
+  1517→        <div className="relative mb-3">
+  1518→          <span className="ms absolute left-3 top-1/2 -translate-y-1/2 text-[var(--sp-on-surface-variant)]">search</span>
+  1519→          <input
+  1520→            type="text"
+  1521→            placeholder="Search transactions..."
+  1522→            value={searchQuery}
+  1523→            onChange={(e) => setSearchQuery(e.target.value)}
+  1524→            className="w-full pl-11 pr-4 py-2.5 rounded-xl bg-[var(--sp-surface-container-lowest)] border border-[var(--sp-outline-variant)] text-sm text-[var(--sp-on-surface)] placeholder:text-[var(--sp-outline)] outline-none focus:border-[var(--sp-primary)] transition-colors"
+  1525→          />
+  1526→        </div>
+  1527→
+  1528→        {/* Filter tabs */}
+  1529→        <div className="flex gap-2">
+  1530→          {filters.map((f) => (
+  1531→            <button
+  1532→              key={f.key}
+  1533→              onClick={() => setActiveFilter(f.key)}
+  1534→              className={`touch-feedback px-4 py-2 rounded-full text-xs font-semibold transition-all ${
+  1535→                activeFilter === f.key
+  1536→                  ? 'qris-gradient text-white premium-shadow'
+  1537→                  : 'bg-[var(--sp-surface-container)] text-[var(--sp-on-surface-variant)]'
+  1538→              }`}
+  1539→            >
+  1540→              {f.label}
+  1541→            </button>
+  1542→          ))}
+  1543→        </div>
+  1544→      </header>
+  1545→
+  1546→      {/* Transaction list */}
+  1547→      <div className="flex-1 overflow-y-auto no-scrollbar px-4 pb-4">
+  1548→        {grouped.length === 0 ? (
+  1549→          <motion.div
+  1550→            initial={{ opacity: 0 }}
+  1551→            animate={{ opacity: 1 }}
+  1552→            className="flex flex-col items-center justify-center py-20"
+  1553→          >
+  1554→            <span className="ms text-5xl text-[var(--sp-outline-variant)] mb-4">receipt_long</span>
+  1555→            <p className="font-semibold text-base text-[var(--sp-on-surface-variant)] mb-1">
+  1556→              No transactions found
+  1557→            </p>
+  1558→            <p className="text-sm text-[var(--sp-outline)] text-center max-w-[240px]">
+  1559→              {searchQuery
+  1560→                ? 'Try adjusting your search terms'
+  1561→                : 'Your transaction history will appear here'}
+  1562→            </p>
+  1563→          </motion.div>
+  1564→        ) : (
+  1565→          <div className="space-y-5 mt-4">
+  1566→            {grouped.map((group) => (
+  1567→              <div key={group.label}>
+  1568→                <h3 className="text-xs font-semibold text-[var(--sp-on-surface-variant)] tracking-widest uppercase mb-2.5">
+  1569→                  {group.label}
+  1570→                </h3>
+  1571→                <div className="space-y-2">
+  1572→                  {group.items.map((txn, idx) => (
+  1573→                    <motion.button
+  1574→                      key={txn.id}
+  1575→                      initial={{ opacity: 0, y: 10 }}
+  1576→                      animate={{ opacity: 1, y: 0 }}
+  1577→                      transition={{ delay: idx * 0.03 }}
+  1578→                      whileTap={{ scale: 0.98 }}
+  1579→                      onClick={() => setSelectedTxn(txn)}
+  1580→                      className="touch-feedback w-full flex items-center gap-3 p-3.5 rounded-xl bg-[var(--sp-surface-container-lowest)] standard-shadow"
+  1581→                    >
+  1582→                      {/* Icon */}
+  1583→                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+  1584→                        isCredit(txn.type) ? 'bg-emerald-50' : 'bg-red-50'
+  1585→                      }`}>
+  1586→                        <span className={`ms ${getTransactionColor(txn.type)}`}>
+  1587→                          {getTransactionIcon(txn.type)}
+  1588→                        </span>
+  1589→                      </div>
+  1590→
+  1591→                      {/* Info */}
+  1592→                      <div className="flex-1 min-w-0 text-left">
+  1593→                        <p className="font-semibold text-sm text-[var(--sp-on-surface)] truncate">
+  1594→                          {txn.merchantName || txn.recipientName || txn.description}
+  1595→                        </p>
+  1596→                        <p className="text-xs text-[var(--sp-on-surface-variant)] mt-0.5">
+  1597→                          {new Date(txn.createdAt).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
+  1598→                        </p>
+  1599→                      </div>
+  1600→
+  1601→                      {/* Amount */}
+  1602→                      <div className="text-right shrink-0">
+  1603→                        <p className={`font-bold text-sm ${isCredit(txn.type) ? 'text-emerald-600' : 'text-red-500'}`}>
+  1604→                          {isCredit(txn.type) ? '+' : '-'}{formatCurrency(txn.amount, txn.currency)}
+  1605→                        </p>
+  1606→                        <p className={`text-[10px] font-medium mt-0.5 ${
+  1607→                          txn.status === 'completed' ? 'text-emerald-600' :
+  1608→                          txn.status === 'pending' ? 'text-amber-600' : 'text-red-500'
+  1609→                        }`}>
+  1610→                          {txn.status.charAt(0).toUpperCase() + txn.status.slice(1)}
+  1611→                        </p>
+  1612→                      </div>
+  1613→                    </motion.button>
+  1614→                  ))}
+  1615→                </div>
+  1616→              </div>
+  1617→            ))}
+  1618→          </div>
+  1619→        )}
+  1620→      </div>
+  1621→
+  1622→      {/* Transaction Detail Modal */}
+  1623→      <AnimatePresence>
+  1624→        {selectedTxn && (
+  1625→          <motion.div
+  1626→            initial={{ opacity: 0 }}
+  1627→            animate={{ opacity: 1 }}
+  1628→            exit={{ opacity: 0 }}
+  1629→            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center"
+  1630→            onClick={() => setSelectedTxn(null)}
+  1631→          >
+  1632→            <div className="absolute inset-0 bg-black/40" />
+  1633→            <motion.div
+  1634→              initial={{ y: 100, opacity: 0 }}
+  1635→              animate={{ y: 0, opacity: 1 }}
+  1636→              exit={{ y: 100, opacity: 0 }}
+  1637→              transition={{ type: 'spring', damping: 25 }}
+  1638→              onClick={(e) => e.stopPropagation()}
+  1639→              className="relative w-full max-w-md mx-4 mb-0 sm:mb-0 bg-[var(--sp-surface-container-lowest)] rounded-t-3xl sm:rounded-3xl p-6 overflow-hidden"
+  1640→            >
+  1641→              {/* Drag handle */}
+  1642→              <div className="w-10 h-1 rounded-full bg-[var(--sp-outline-variant)] mx-auto mb-5" />
+  1643→
+  1644→              {/* Header */}
+  1645→              <div className="flex items-center gap-3 mb-5">
+  1646→                <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${
+  1647→                  isCredit(selectedTxn.type) ? 'bg-emerald-50' : 'bg-red-50'
+  1648→                }`}>
+  1649→                  <span className={`ms text-2xl ${getTransactionColor(selectedTxn.type)}`}>
+  1650→                    {getTransactionIcon(selectedTxn.type)}
+  1651→                  </span>
+  1652→                </div>
+  1653→                <div>
+  1654→                  <p className="font-bold text-base text-[var(--sp-on-surface)]">
+  1655→                    {selectedTxn.merchantName || selectedTxn.recipientName || selectedTxn.description}
+  1656→                  </p>
+  1657→                  <p className="text-xs text-[var(--sp-on-surface-variant)] capitalize">
+  1658→                    {selectedTxn.type.replace('_', ' ')}
+  1659→                  </p>
+  1660→                </div>
+  1661→              </div>
+  1662→
+  1663→              {/* Amount */}
+  1664→              <div className="text-center py-4 mb-4 rounded-xl bg-[var(--sp-surface-container)]">
+  1665→                <p className={`text-2xl font-extrabold ${isCredit(selectedTxn.type) ? 'text-emerald-600' : 'text-red-500'}`}>
+  1666→                  {isCredit(selectedTxn.type) ? '+' : '-'}{formatCurrency(selectedTxn.amount, selectedTxn.currency)}
+  1667→                </p>
+  1668→              </div>
+  1669→
+  1670→              {/* Details */}
+  1671→              <div className="space-y-3">
+  1672→                <div className="flex justify-between">
+  1673→                  <span className="text-sm text-[var(--sp-on-surface-variant)]">Status</span>
+  1674→                  <span className={`text-sm font-semibold ${
+  1675→                    selectedTxn.status === 'completed' ? 'text-emerald-600' :
+  1676→                    selectedTxn.status === 'pending' ? 'text-amber-600' : 'text-red-500'
+  1677→                  }`}>
+  1678→                    {selectedTxn.status.charAt(0).toUpperCase() + selectedTxn.status.slice(1)}
+  1679→                  </span>
+  1680→                </div>
+  1681→                <div className="h-[1px] bg-[var(--sp-outline-variant)]" />
+  1682→                <div className="flex justify-between">
+  1683→                  <span className="text-sm text-[var(--sp-on-surface-variant)]">Date</span>
+  1684→                  <span className="text-sm font-medium text-[var(--sp-on-surface)]">
+  1685→                    {new Date(selectedTxn.createdAt).toLocaleDateString('en-US', {
+  1686→                      month: 'long', day: 'numeric', year: 'numeric'
+  1687→                    })}
+  1688→                  </span>
+  1689→                </div>
+  1690→                <div className="h-[1px] bg-[var(--sp-outline-variant)]" />
+  1691→                <div className="flex justify-between">
+  1692→                  <span className="text-sm text-[var(--sp-on-surface-variant)]">Time</span>
+  1693→                  <span className="text-sm font-medium text-[var(--sp-on-surface)]">
+  1694→                    {new Date(selectedTxn.createdAt).toLocaleTimeString('en-US', {
+  1695→                      hour: '2-digit', minute: '2-digit'
+  1696→                    })}
+  1697→                  </span>
+  1698→                </div>
+  1699→                <div className="h-[1px] bg-[var(--sp-outline-variant)]" />
+  1700→                <div className="flex justify-between">
+  1701→                  <span className="text-sm text-[var(--sp-on-surface-variant)]">Reference ID</span>
+  1702→                  <span className="text-sm font-mono font-semibold text-[var(--sp-on-surface)]">
+  1703→                    {selectedTxn.referenceId}
+  1704→                  </span>
+  1705→                </div>
+  1706→                <div className="h-[1px] bg-[var(--sp-outline-variant)]" />
+  1707→                <div className="flex justify-between">
+  1708→                  <span className="text-sm text-[var(--sp-on-surface-variant)]">Wallet</span>
+  1709→                  <span className="text-sm font-medium text-[var(--sp-on-surface)] capitalize">
+  1710→                    {selectedTxn.walletType}
+  1711→                  </span>
+  1712→                </div>
+  1713→                <div className="h-[1px] bg-[var(--sp-outline-variant)]" />
+  1714→                <div className="flex justify-between">
+  1715→                  <span className="text-sm text-[var(--sp-on-surface-variant)]">Category</span>
+  1716→                  <span className="text-sm font-medium text-[var(--sp-on-surface)] capitalize">
+  1717→                    {selectedTxn.category}
+  1718→                  </span>
+  1719→                </div>
+  1720→                {selectedTxn.description && (
+  1721→                  <>
+  1722→                    <div className="h-[1px] bg-[var(--sp-outline-variant)]" />
+  1723→                    <div className="flex justify-between">
+  1724→                      <span className="text-sm text-[var(--sp-on-surface-variant)]">Description</span>
+  1725→                      <span className="text-sm font-medium text-[var(--sp-on-surface)] text-right max-w-[200px] truncate">
+  1726→                        {selectedTxn.description}
+  1727→                      </span>
+  1728→                    </div>
+  1729→                  </>
+  1730→                )}
+  1731→              </div>
+  1732→
+  1733→              {/* Close button */}
+  1734→              <motion.button
+  1735→                whileTap={{ scale: 0.97 }}
+  1736→                onClick={() => setSelectedTxn(null)}
+  1737→                className="touch-feedback w-full mt-6 py-3.5 rounded-2xl bg-[var(--sp-surface-container)] font-semibold text-sm text-[var(--sp-primary)]"
+  1738→              >
+  1739→                Close
+  1740→              </motion.button>
+  1741→            </motion.div>
+  1742→          </motion.div>
+  1743→        )}
+  1744→      </AnimatePresence>
+  1745→    </motion.div>
+  1746→  );
+  1747→}

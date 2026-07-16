@@ -9,19 +9,20 @@ import {
   markAllNotificationsRead,
   formatCurrency,
   logoutUser,
+  updateUserProfile,
 } from '@/services/firebase';
 import type { AppScreen, ChatMessage, Notification as AppNotification } from '@/types';
 
 // ─── Animation Variants ──────────────────────────────────────────────
 
 const pageVariants = {
-  initial: { opacity: 0, x: 40 },
-  animate: { opacity: 1, x: 0, transition: { duration: 0.35, ease: [0.16, 1, 0.3, 1] } },
-  exit: { opacity: 0, x: -40, transition: { duration: 0.25, ease: [0.4, 0, 1, 1] } },
+  initial: { opacity: 0, y: 30 },
+  animate: { opacity: 1, y: 0, transition: { duration: 0.4, ease: [0.16, 1, 0.3, 1] } },
+  exit: { opacity: 0, y: -20, transition: { duration: 0.25, ease: [0.4, 0, 1, 1] } },
 };
 
 const fadeUpVariants = {
-  hidden: { opacity: 0, y: 20 },
+  hidden: { opacity: 0, y: 24 },
   animate: (i: number) => ({
     opacity: 1,
     y: 0,
@@ -37,11 +38,6 @@ const staggerContainer = {
 const scaleIn = {
   hidden: { opacity: 0, scale: 0.92 },
   visible: { opacity: 1, scale: 1, transition: { duration: 0.35, ease: [0.16, 1, 0.3, 1] } },
-};
-
-const slideInRight = {
-  hidden: { opacity: 0, x: 30 },
-  visible: { opacity: 1, x: 0, transition: { duration: 0.3, ease: [0.16, 1, 0.3, 1] } },
 };
 
 // ─── Helpers ─────────────────────────────────────────────────────────
@@ -108,12 +104,11 @@ function ScreenHeader({
   rightAction?: React.ReactNode;
 }) {
   return (
-    <header className="sticky top-0 z-30 glass px-4 pb-3 pt-3">
+    <header className="sticky top-0 z-30 glass-strong px-4 pb-3 pt-3">
       <div className="flex items-center gap-3">
         <button
           onClick={onBack}
-          className="flex h-10 w-10 items-center justify-center rounded-full touch-feedback"
-          style={{ background: 'var(--sp-surface-container)' }}
+          className="btn-ghost flex h-10 w-10 items-center justify-center rounded-full"
           aria-label="Go back"
         >
           <span className="ms" style={{ color: 'var(--sp-on-surface)' }}>arrow_back</span>
@@ -136,7 +131,7 @@ function MenuSection({ title, children }: { title: string; children: React.React
       >
         {title}
       </p>
-      <div className="glass-card standard-shadow overflow-hidden rounded-2xl">
+      <div className="card-premium shadow-premium overflow-hidden rounded-2xl">
         {children}
       </div>
     </motion.div>
@@ -159,7 +154,7 @@ function MenuItem({
   return (
     <button
       onClick={onClick}
-      className="touch-feedback flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-[var(--sp-surface-container-low)]"
+      className="touch-feedback hover-lift flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors"
       style={danger ? { color: 'var(--sp-error)' } : { color: 'var(--sp-on-surface)' }}
     >
       <span
@@ -216,7 +211,7 @@ function ToggleItem({
         }}
       >
         <motion.div
-          className="absolute top-0.5 h-6 w-6 rounded-full bg-white shadow-sm"
+          className="absolute top-0.5 h-6 w-6 rounded-full bg-white shadow-medium"
           animate={{ left: checked ? 22 : 2 }}
           transition={{ type: 'spring', stiffness: 500, damping: 30 }}
         />
@@ -232,8 +227,9 @@ function ToggleItem({
 export function ProfileScreen() {
   const currentUser = useAppStore((s) => s.currentUser);
   const setScreen = useAppStore((s) => s.setScreen);
-  const isDarkMode = useAppStore((s) => s.isDarkMode);
-  const toggleDarkMode = useAppStore((s) => s.toggleDarkMode);
+  const wallets = useAppStore((s) => s.wallets);
+  const transactions = useAppStore((s) => s.transactions);
+  const investments = useAppStore((s) => s.investments);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   const handleLogout = async () => {
@@ -251,9 +247,11 @@ export function ProfileScreen() {
   const kycBadge = useMemo(() => {
     switch (currentUser?.kycStatus) {
       case 'verified':
-        return { label: 'Verified', bg: 'bg-emerald-100 dark:bg-emerald-900/40', color: 'text-emerald-700 dark:text-emerald-300', icon: 'verified' };
+        return { label: 'Verified', bg: 'bg-emerald-100 dark:bg-emerald-900/40', color: 'text-emerald-700 dark:text-emerald-300', icon: 'verified_user' };
       case 'pending':
         return { label: 'Pending', bg: 'bg-amber-100 dark:bg-amber-900/40', color: 'text-amber-700 dark:text-amber-300', icon: 'schedule' };
+      case 'rejected':
+        return { label: 'Rejected', bg: 'bg-red-100 dark:bg-red-900/40', color: 'text-red-700 dark:text-red-300', icon: 'error_outline' };
       default:
         return { label: 'Not Verified', bg: 'bg-gray-100 dark:bg-gray-800', color: 'text-gray-500 dark:text-gray-400', icon: 'error_outline' };
     }
@@ -266,16 +264,46 @@ export function ProfileScreen() {
     .slice(0, 2)
     .toUpperCase() ?? '?';
 
+  const stats = useMemo(() => ({
+    wallets: wallets.length,
+    transactions: transactions.length,
+    investments: investments.length,
+  }), [wallets.length, transactions.length, investments.length]);
+
+  if (!currentUser) {
+    return (
+      <motion.div
+        className="flex min-h-dvh items-center justify-center bg-[var(--sp-surface)] pb-24"
+        variants={pageVariants}
+        initial="initial"
+        animate="animate"
+        exit="exit"
+      >
+        <div className="flex flex-col items-center gap-3">
+          <div
+            className="flex h-20 w-20 items-center justify-center rounded-full"
+            style={{ background: 'var(--sp-surface-container)' }}
+          >
+            <span className="ms" style={{ fontSize: 36, color: 'var(--sp-outline)' }}>person_off</span>
+          </div>
+          <p className="text-sm font-medium" style={{ color: 'var(--sp-on-surface-variant)' }}>
+            No user profile loaded
+          </p>
+        </div>
+      </motion.div>
+    );
+  }
+
   return (
     <motion.div
-      className="no-scrollbar min-h-dvh bg-[var(--sp-surface)]"
+      className="no-scrollbar min-h-dvh bg-[var(--sp-surface)] pb-24"
       variants={pageVariants}
       initial="initial"
       animate="animate"
       exit="exit"
     >
       {/* Header */}
-      <header className="sticky top-0 z-30 glass px-4 pb-3 pt-3">
+      <header className="sticky top-0 z-30 glass-strong px-4 pb-3 pt-3">
         <div className="flex items-center justify-center">
           <h1 className="text-lg font-bold" style={{ color: 'var(--sp-on-surface)' }}>
             Profile
@@ -292,26 +320,26 @@ export function ProfileScreen() {
         >
           {/* Avatar & Info Card */}
           <motion.div variants={fadeUpVariants} custom={0}>
-            <div className="glass-card premium-shadow rounded-2xl p-6 text-center">
+            <div className="card-premium shadow-premium rounded-2xl p-6 text-center">
               <div className="relative mx-auto mb-4 h-24 w-24">
-                {currentUser?.avatarUrl ? (
+                {currentUser.avatarUrl ? (
                   <img
                     src={currentUser.avatarUrl}
                     alt={currentUser.fullName}
-                    className="h-24 w-24 rounded-full object-cover"
-                    style={{ border: '3px solid var(--sp-primary-container)' }}
+                    className="h-24 w-24 rounded-full object-cover shadow-medium"
+                    style={{ border: '3px solid var(--sp-primary)' }}
                   />
                 ) : (
                   <div
-                    className="flex h-24 w-24 items-center justify-center rounded-full text-2xl font-bold text-white"
-                    style={{ background: 'linear-gradient(135deg, var(--sp-primary), var(--sp-primary-container))' }}
+                    className="flex h-24 w-24 items-center justify-center rounded-full text-2xl font-bold text-white shadow-medium"
+                    style={{ background: 'linear-gradient(135deg, var(--sp-primary), var(--sp-tertiary))' }}
                   >
                     {initials}
                   </div>
                 )}
                 <button
                   onClick={() => setScreen('settings')}
-                  className="absolute bottom-0 right-0 flex h-9 w-9 items-center justify-center rounded-full bg-white shadow-lg touch-feedback dark:bg-[var(--sp-surface-container-high)]"
+                  className="absolute bottom-0 right-0 flex h-9 w-9 items-center justify-center rounded-full bg-white shadow-medium touch-feedback dark:bg-[var(--sp-surface-container-high)]"
                   aria-label="Edit profile"
                 >
                   <span className="ms ms-filled" style={{ fontSize: 18, color: 'var(--sp-primary)' }}>
@@ -321,40 +349,56 @@ export function ProfileScreen() {
               </div>
 
               <h2 className="text-lg font-bold" style={{ color: 'var(--sp-on-surface)' }}>
-                {currentUser?.fullName || 'Unknown User'}
+                {currentUser.fullName}
               </h2>
               <p className="mt-1 text-sm" style={{ color: 'var(--sp-on-surface-variant)' }}>
-                {currentUser?.email}
-              </p>
-              <p className="mt-0.5 text-sm" style={{ color: 'var(--sp-on-surface-variant)' }}>
-                {currentUser?.phone}
+                {currentUser.email}
               </p>
 
               {/* KYC Badge */}
               <div className="mt-3 flex justify-center">
-                <span
-                  className={`ms-filled inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${kycBadge.bg} ${kycBadge.color}`}
+                <button
+                  onClick={() => setScreen('kyc')}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${kycBadge.bg} ${kycBadge.color} touch-feedback`}
                 >
                   <span className="ms" style={{ fontSize: 14 }}>{kycBadge.icon}</span>
                   {kycBadge.label}
-                </span>
+                </button>
               </div>
             </div>
+          </motion.div>
+
+          {/* Stats Row */}
+          <motion.div variants={fadeUpVariants} custom={1} className="grid grid-cols-3 gap-3">
+            {[
+              { label: 'Wallets', value: stats.wallets, icon: 'account_balance_wallet' },
+              { label: 'Transactions', value: stats.transactions, icon: 'receipt_long' },
+              { label: 'Investments', value: stats.investments, icon: 'trending_up' },
+            ].map((stat) => (
+              <div
+                key={stat.label}
+                className="card-premium shadow-medium rounded-2xl p-3 text-center"
+              >
+                <span className="ms" style={{ fontSize: 20, color: 'var(--sp-primary)' }}>
+                  {stat.icon}
+                </span>
+                <p className="mt-1 text-lg font-bold" style={{ color: 'var(--sp-on-surface)' }}>
+                  {stat.value}
+                </p>
+                <p className="text-[10px] font-medium" style={{ color: 'var(--sp-on-surface-variant)' }}>
+                  {stat.label}
+                </p>
+              </div>
+            ))}
           </motion.div>
 
           {/* Account Section */}
           <MenuSection title="Account">
             <div className="divide-y divide-[var(--sp-outline-variant)]">
-              <MenuItem icon="person" label="Personal Data" onClick={() => setScreen('settings')} />
+              <MenuItem icon="person" label="Edit Profile" onClick={() => setScreen('settings')} />
               <MenuItem icon="badge" label="KYC Verification" onClick={() => setScreen('kyc')} trailing={
                 <span className={`text-xs font-semibold ${kycBadge.color}`}>
                   {kycBadge.label}
-                </span>
-              } />
-              <MenuItem icon="location_on" label="Address" />
-              <MenuItem icon="phone" label="Phone" trailing={
-                <span className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>
-                  {currentUser?.phone}
                 </span>
               } />
             </div>
@@ -363,38 +407,13 @@ export function ProfileScreen() {
           {/* Finance Section */}
           <MenuSection title="Finance">
             <div className="divide-y divide-[var(--sp-outline-variant)]">
-              <MenuItem icon="credit_card" label="Payment Methods" />
-              <MenuItem icon="account_balance" label="Bank Accounts" />
-            </div>
-          </MenuSection>
-
-          {/* Preferences Section */}
-          <MenuSection title="Preferences">
-            <div className="divide-y divide-[var(--sp-outline-variant)]">
-              <MenuItem icon="language" label="Language" trailing={
-                <span className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>English</span>
+              <MenuItem icon="show_chart" label="Investments" onClick={() => setScreen('investments')} trailing={
+                <span className="text-xs font-semibold" style={{ color: 'var(--sp-on-surface-variant)' }}>
+                  {stats.investments} active
+                </span>
               } />
-              <div className="flex items-center gap-3 px-4 py-3.5">
-                <span className="ms" style={{ color: 'var(--sp-on-surface-variant)' }}>
-                  {isDarkMode ? 'dark_mode' : 'light_mode'}
-                </span>
-                <span className="flex-1 text-sm font-medium" style={{ color: 'var(--sp-on-surface)' }}>
-                  Theme
-                </span>
-                <button
-                  onClick={toggleDarkMode}
-                  className="touch-feedback relative h-7 w-12 shrink-0 rounded-full transition-colors duration-200"
-                  style={{
-                    backgroundColor: isDarkMode ? 'var(--sp-primary)' : 'var(--sp-outline-variant)',
-                  }}
-                >
-                  <motion.div
-                    className="absolute top-0.5 h-6 w-6 rounded-full bg-white shadow-sm"
-                    animate={{ left: isDarkMode ? 22 : 2 }}
-                    transition={{ type: 'spring', stiffness: 500, damping: 30 }}
-                  />
-                </button>
-              </div>
+              <MenuItem icon="analytics" label="Analytics" onClick={() => setScreen('analytics')} />
+              <MenuItem icon="group" label="Split Bills" onClick={() => setScreen('split-bill')} />
             </div>
           </MenuSection>
 
@@ -402,8 +421,26 @@ export function ProfileScreen() {
           <MenuSection title="Security">
             <div className="divide-y divide-[var(--sp-outline-variant)]">
               <MenuItem icon="shield" label="Security Settings" onClick={() => setScreen('security')} />
-              <MenuItem icon="lock" label="Change PIN" />
-              <MenuItem icon="fingerprint" label="Biometrics" />
+              <MenuItem icon="lock" label="Change PIN" onClick={() => setScreen('pin-entry')} />
+              <MenuItem icon="qr_code_2" label="Two-Factor Auth" onClick={() => setScreen('authenticator-setup')} />
+            </div>
+          </MenuSection>
+
+          {/* Preferences Section */}
+          <MenuSection title="Preferences">
+            <div className="divide-y divide-[var(--sp-outline-variant)]">
+              <MenuItem icon="settings" label="Settings" onClick={() => setScreen('settings')} />
+              <MenuItem icon="notifications" label="Notifications" onClick={() => setScreen('notifications')} trailing={
+                useAppStore.getState().unreadCount > 0 ? (
+                  <span
+                    className="flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[10px] font-bold text-white"
+                    style={{ background: 'var(--sp-error)' }}
+                  >
+                    {useAppStore.getState().unreadCount}
+                  </span>
+                ) : undefined
+              } />
+              <MenuItem icon="psychology" label="AI Assistant" onClick={() => setScreen('ai-chat')} />
             </div>
           </MenuSection>
 
@@ -416,26 +453,26 @@ export function ProfileScreen() {
           </MenuSection>
 
           {/* Log Out Button */}
-          <motion.div variants={fadeUpVariants} custom={7}>
+          <motion.div variants={fadeUpVariants} custom={8}>
             <button
               onClick={handleLogout}
               disabled={isLoggingOut}
-              className="touch-feedback glass-card standard-shadow flex w-full items-center justify-center gap-2 rounded-2xl px-4 py-3.5 text-sm font-semibold transition-opacity disabled:opacity-50"
-              style={{ color: 'var(--sp-error)' }}
+              className="touch-feedback btn-ghost flex w-full items-center justify-center gap-2 rounded-2xl px-4 py-3.5 text-sm font-semibold transition-opacity disabled:opacity-50"
+              style={{
+                color: 'var(--sp-error)',
+                background: 'var(--sp-error-container)',
+              }}
             >
               <span className="ms ms-filled">{isLoggingOut ? 'progress_activity' : 'logout'}</span>
               {isLoggingOut ? 'Logging out...' : 'Log Out'}
             </button>
           </motion.div>
 
-          {/* Delete Account */}
-          <motion.div variants={fadeUpVariants} custom={8}>
-            <button
-              className="touch-feedback mx-auto block text-xs font-medium underline decoration-current/30 underline-offset-2"
-              style={{ color: 'var(--sp-on-surface-variant)' }}
-            >
-              Delete Account
-            </button>
+          {/* App Version */}
+          <motion.div variants={fadeUpVariants} custom={9}>
+            <p className="pb-4 text-center text-xs" style={{ color: 'var(--sp-outline)' }}>
+              SigmaPay v2.4.1
+            </p>
           </motion.div>
         </motion.div>
       </div>
@@ -449,28 +486,40 @@ export function ProfileScreen() {
 
 export function SettingsScreen() {
   const goBack = useAppStore((s) => s.goBack);
+  const currentUser = useAppStore((s) => s.currentUser);
   const isDarkMode = useAppStore((s) => s.isDarkMode);
   const toggleDarkMode = useAppStore((s) => s.toggleDarkMode);
 
-  const [darkMode, setDarkMode] = useState(isDarkMode);
   const [pushNotifs, setPushNotifs] = useState(true);
   const [emailNotifs, setEmailNotifs] = useState(true);
-  const [biometricLogin, setBiometricLogin] = useState(false);
-  const [language, setLanguage] = useState<'ID' | 'EN'>('EN');
+  const [smsNotifs, setSmsNotifs] = useState(false);
+  const [language, setLanguage] = useState<'EN' | 'ID'>('EN');
   const [currency, setCurrency] = useState<'IDR' | 'USD'>('IDR');
-  const [themeColor, setThemeColor] = useState(0);
+  const [isSaving, setIsSaving] = useState(false);
+  const [fullName, setFullName] = useState(currentUser?.fullName ?? '');
+  const [email, setEmail] = useState(currentUser?.email ?? '');
+  const [phone, setPhone] = useState(currentUser?.phone ?? '');
+  const [isEditing, setIsEditing] = useState(false);
 
   const handleDarkToggle = (v: boolean) => {
-    setDarkMode(v);
     toggleDarkMode();
+    toast.success(v ? 'Dark mode enabled' : 'Light mode enabled');
   };
 
-  const themeColors = [
-    { label: 'Blue', value: '#0040df' },
-    { label: 'Purple', value: '#632ecd' },
-    { label: 'Teal', value: '#006c4f' },
-    { label: 'Red', value: '#ba1a1a' },
-  ];
+  const handleSaveProfile = async () => {
+    if (!currentUser) return;
+    setIsSaving(true);
+    try {
+      await updateUserProfile(currentUser.uid, { fullName, email, phone });
+      useAppStore.getState().setUser({ ...currentUser, fullName, email, phone });
+      setIsEditing(false);
+      toast.success('Profile updated successfully');
+    } catch {
+      toast.error('Failed to update profile');
+    } finally {
+      setIsSaving(false);
+    }
+  };
 
   return (
     <motion.div
@@ -480,7 +529,21 @@ export function SettingsScreen() {
       animate="animate"
       exit="exit"
     >
-      <ScreenHeader title="Settings" onBack={goBack} />
+      <ScreenHeader
+        title="Settings"
+        onBack={goBack}
+        rightAction={
+          isEditing ? (
+            <button
+              onClick={handleSaveProfile}
+              disabled={isSaving}
+              className="btn-primary touch-feedback rounded-full px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+            >
+              {isSaving ? 'Saving...' : 'Save'}
+            </button>
+          ) : undefined
+        }
+      />
 
       <div className="custom-scrollbar mx-auto max-w-lg overflow-y-auto px-4 pb-8 pt-2" style={{ maxHeight: 'calc(100dvh - 56px)' }}>
         <motion.div
@@ -489,20 +552,63 @@ export function SettingsScreen() {
           animate="visible"
           className="space-y-4"
         >
-          {/* Toggles */}
-          <MenuSection title="Notifications & Security">
-            <div className="divide-y divide-[var(--sp-outline-variant)]">
-              <ToggleItem icon="dark_mode" label="Dark Mode" checked={darkMode} onChange={handleDarkToggle} />
-              <ToggleItem icon="notifications_active" label="Push Notifications" checked={pushNotifs} onChange={setPushNotifs} />
-              <ToggleItem icon="mail" label="Email Notifications" checked={emailNotifs} onChange={setEmailNotifs} />
-              <ToggleItem icon="fingerprint" label="Biometric Login" checked={biometricLogin} onChange={setBiometricLogin} />
+          {/* Personal Info */}
+          <MenuSection title="Personal Information">
+            <div className="p-4 space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold" style={{ color: 'var(--sp-on-surface-variant)' }}>
+                  Full Name
+                </label>
+                <input
+                  type="text"
+                  value={fullName}
+                  onChange={(e) => { setFullName(e.target.value); setIsEditing(true); }}
+                  placeholder="Enter your full name"
+                  className="input-premium w-full"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold" style={{ color: 'var(--sp-on-surface-variant)' }}>
+                  Email
+                </label>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => { setEmail(e.target.value); setIsEditing(true); }}
+                  placeholder="Enter your email"
+                  className="input-premium w-full"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold" style={{ color: 'var(--sp-on-surface-variant)' }}>
+                  Phone
+                </label>
+                <input
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => { setPhone(e.target.value); setIsEditing(true); }}
+                  placeholder="Enter your phone number"
+                  className="input-premium w-full"
+                />
+              </div>
             </div>
           </MenuSection>
 
-          {/* Selections */}
-          <MenuSection title="Preferences">
+          {/* Appearance */}
+          <MenuSection title="Appearance">
             <div className="divide-y divide-[var(--sp-outline-variant)]">
-              {/* Language */}
+              <ToggleItem
+                icon={isDarkMode ? 'dark_mode' : 'light_mode'}
+                label="Dark Mode"
+                checked={isDarkMode}
+                onChange={handleDarkToggle}
+              />
+            </div>
+          </MenuSection>
+
+          {/* General */}
+          <MenuSection title="General">
+            <div className="divide-y divide-[var(--sp-outline-variant)]">
               <div className="flex items-center gap-3 px-4 py-3.5">
                 <span className="ms" style={{ color: 'var(--sp-on-surface-variant)' }}>language</span>
                 <span className="flex-1 text-sm font-medium" style={{ color: 'var(--sp-on-surface)' }}>Language</span>
@@ -511,7 +617,7 @@ export function SettingsScreen() {
                     <button
                       key={lang}
                       onClick={() => setLanguage(lang)}
-                      className={`touch-feedback px-3 py-1 text-xs font-semibold transition-all duration-200 ${language === lang ? 'rounded-lg text-white shadow-sm' : ''}`}
+                      className={`touch-feedback px-3 py-1 text-xs font-semibold transition-all duration-200 ${language === lang ? 'rounded-lg text-white shadow-medium' : ''}`}
                       style={
                         language === lang
                           ? { backgroundColor: 'var(--sp-primary)', color: 'var(--sp-on-primary)' }
@@ -523,7 +629,6 @@ export function SettingsScreen() {
                   ))}
                 </div>
               </div>
-              {/* Currency */}
               <div className="flex items-center gap-3 px-4 py-3.5">
                 <span className="ms" style={{ color: 'var(--sp-on-surface-variant)' }}>currency_exchange</span>
                 <span className="flex-1 text-sm font-medium" style={{ color: 'var(--sp-on-surface)' }}>Currency</span>
@@ -532,7 +637,7 @@ export function SettingsScreen() {
                     <button
                       key={cur}
                       onClick={() => setCurrency(cur)}
-                      className={`touch-feedback px-3 py-1 text-xs font-semibold transition-all duration-200 ${currency === cur ? 'rounded-lg text-white shadow-sm' : ''}`}
+                      className={`touch-feedback px-3 py-1 text-xs font-semibold transition-all duration-200 ${currency === cur ? 'rounded-lg text-white shadow-medium' : ''}`}
                       style={
                         currency === cur
                           ? { backgroundColor: 'var(--sp-primary)', color: 'var(--sp-on-primary)' }
@@ -544,40 +649,15 @@ export function SettingsScreen() {
                   ))}
                 </div>
               </div>
-              {/* Theme Color */}
-              <div className="flex items-center gap-3 px-4 py-3.5">
-                <span className="ms" style={{ color: 'var(--sp-on-surface-variant)' }}>palette</span>
-                <span className="flex-1 text-sm font-medium" style={{ color: 'var(--sp-on-surface)' }}>Theme Color</span>
-                <div className="flex gap-2">
-                  {themeColors.map((c, i) => (
-                    <button
-                      key={c.label}
-                      onClick={() => setThemeColor(i)}
-                      className={`touch-feedback h-7 w-7 rounded-full transition-transform ${themeColor === i ? 'scale-110 ring-2 ring-offset-2' : ''}`}
-                      style={{
-                        backgroundColor: c.value,
-                        ringColor: c.value,
-                        ...(themeColor === i ? { boxShadow: `0 0 0 2px var(--sp-surface), 0 0 0 4px ${c.value}` } : {}),
-                      }}
-                      aria-label={c.label}
-                    />
-                  ))}
-                </div>
-              </div>
             </div>
           </MenuSection>
 
-          {/* Data */}
-          <MenuSection title="Data">
+          {/* Notifications */}
+          <MenuSection title="Notifications">
             <div className="divide-y divide-[var(--sp-outline-variant)]">
-              <MenuItem icon="download" label="Export Data" onClick={() => toast.success('Data export started')} />
-              <MenuItem
-                icon="delete_sweep"
-                label="Clear Cache"
-                onClick={() => {
-                  toast.success('Cache cleared');
-                }}
-              />
+              <ToggleItem icon="notifications_active" label="Push Notifications" checked={pushNotifs} onChange={setPushNotifs} />
+              <ToggleItem icon="mail" label="Email Notifications" checked={emailNotifs} onChange={setEmailNotifs} />
+              <ToggleItem icon="sms" label="SMS Notifications" checked={smsNotifs} onChange={setSmsNotifs} />
             </div>
           </MenuSection>
 
@@ -589,7 +669,7 @@ export function SettingsScreen() {
                 <span className="flex-1 text-sm font-medium" style={{ color: 'var(--sp-on-surface)' }}>App Version</span>
                 <span className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>v2.4.1</span>
               </div>
-              <MenuItem icon="star_rate" label="Rate App" onClick={() => toast.info('Redirecting to store...')} />
+              <MenuItem icon="star_rate" label="Rate SigmaPay" onClick={() => toast.info('Redirecting to app store...')} />
             </div>
           </MenuSection>
         </motion.div>
@@ -602,40 +682,50 @@ export function SettingsScreen() {
 // 3. SECURITY SCREEN
 // ═══════════════════════════════════════════════════════════════════
 
-const MOCK_DEVICES = [
-  { id: '1', name: 'iPhone 15 Pro', type: 'Mobile', lastActive: 'Active now', icon: 'phone_iphone', isCurrent: true },
-  { id: '2', name: 'MacBook Pro', type: 'Desktop', lastActive: '2h ago', icon: 'laptop_mac', isCurrent: false },
-  { id: '3', name: 'iPad Air', type: 'Tablet', lastActive: '3d ago', icon: 'tablet_mac', isCurrent: false },
-];
-
-const MOCK_ACTIVITY = [
-  { id: '1', action: 'Login from iPhone 15 Pro', time: 'Today, 09:30', icon: 'login', type: 'success' },
-  { id: '2', action: 'Password changed', time: 'Yesterday, 14:22', icon: 'key', type: 'success' },
-  { id: '3', action: 'Login attempt from unknown device', time: '3 days ago', icon: 'warning', type: 'warning' },
-  { id: '4', action: 'Biometric enabled', time: '1 week ago', icon: 'fingerprint', type: 'success' },
-  { id: '5', action: 'Account recovery initiated', time: '2 weeks ago', icon: 'help', type: 'info' },
-];
-
 export function SecurityScreen() {
   const goBack = useAppStore((s) => s.goBack);
   const setScreen = useAppStore((s) => s.setScreen);
+  const currentUser = useAppStore((s) => s.currentUser);
 
   const [twoFA, setTwoFA] = useState(true);
-  const [biometric, setBiometric] = useState(true);
-  const [faceID, setFaceID] = useState(false);
-  const [trustedDevice, setTrustedDevice] = useState(true);
-  const [showDevices, setShowDevices] = useState(false);
-  const [showActivity, setShowActivity] = useState(false);
+  const [biometric, setBiometric] = useState(false);
+  const [showLoginHistory, setShowLoginHistory] = useState(false);
   const [isFrozen, setIsFrozen] = useState(false);
 
-  const enabledCount = [twoFA, biometric, faceID, trustedDevice].filter(Boolean).length;
-  const score = Math.round((enabledCount / 4) * 100);
+  const enabledCount = [twoFA, biometric].filter(Boolean).length;
+  const totalFeatures = 4;
+  const score = Math.round((enabledCount / totalFeatures) * 100);
 
   const scoreColor = score >= 75 ? '#006c4f' : score >= 50 ? '#e67e00' : '#ba1a1a';
   const scoreLabel = score >= 75 ? 'Strong' : score >= 50 ? 'Moderate' : 'Weak';
 
   const circumference = 2 * Math.PI * 54;
   const strokeDashoffset = circumference - (score / 100) * circumference;
+
+  const securityMenuItems = [
+    { icon: 'lock', label: 'Change PIN', screen: 'pin-entry' as AppScreen, enabled: true, statusLabel: 'Enabled' },
+    { icon: 'qr_code_2', label: 'Two-Factor Auth', screen: 'authenticator-setup' as AppScreen, enabled: twoFA, statusLabel: twoFA ? 'Enabled' : 'Disabled' },
+    { icon: 'fingerprint', label: 'Biometric Login', screen: '' as AppScreen, enabled: biometric, isToggle: true, onToggle: setBiometric },
+    { icon: 'devices', label: 'Active Sessions', screen: '' as AppScreen, enabled: true, statusLabel: '1 device', isExpandable: true },
+    { icon: 'history', label: 'Login History', screen: '' as AppScreen, enabled: true, isExpandable: true },
+  ];
+
+  if (!currentUser) {
+    return (
+      <motion.div
+        className="flex min-h-dvh items-center justify-center bg-[var(--sp-surface)]"
+        variants={pageVariants}
+        initial="initial"
+        animate="animate"
+        exit="exit"
+      >
+        <div className="flex flex-col items-center gap-3">
+          <span className="ms" style={{ fontSize: 36, color: 'var(--sp-outline)' }}>shield_off</span>
+          <p className="text-sm" style={{ color: 'var(--sp-on-surface-variant)' }}>Loading security settings...</p>
+        </div>
+      </motion.div>
+    );
+  }
 
   return (
     <motion.div
@@ -656,7 +746,7 @@ export function SecurityScreen() {
         >
           {/* Security Score */}
           <motion.div variants={fadeUpVariants} custom={0}>
-            <div className="glass-card premium-shadow rounded-2xl p-6 text-center">
+            <div className="card-premium shadow-premium rounded-2xl p-6 text-center">
               <div className="relative mx-auto mb-3" style={{ width: 120, height: 120 }}>
                 <svg width="120" height="120" viewBox="0 0 120 120" className="-rotate-90">
                   <circle cx="60" cy="60" r="54" fill="none" stroke="var(--sp-surface-container)" strokeWidth="8" />
@@ -687,119 +777,97 @@ export function SecurityScreen() {
                 Security Score
               </p>
               <p className="mt-1 text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>
-                {enabledCount} of 4 features enabled
+                {enabledCount} of {totalFeatures} features enabled
               </p>
             </div>
           </motion.div>
 
-          {/* Security Features */}
-          <MenuSection title="Security Features">
+          {/* Security Menu Items */}
+          <MenuSection title="Security Settings">
             <div className="divide-y divide-[var(--sp-outline-variant)]">
-              <ToggleItem icon="shield_lock" label="Two-Factor Authentication (2FA)" checked={twoFA} onChange={setTwoFA} />
-              <ToggleItem icon="fingerprint" label="Biometric Login" checked={biometric} onChange={setBiometric} />
-              <ToggleItem icon="face" label="Face ID" checked={faceID} onChange={setFaceID} />
-              <ToggleItem icon="verified_device" label="Trusted Device" checked={trustedDevice} onChange={setTrustedDevice} description="Skip verification on this device" />
+              {securityMenuItems.map((item) => (
+                item.isToggle ? (
+                  <ToggleItem
+                    key={item.label}
+                    icon={item.icon}
+                    label={item.label}
+                    checked={item.enabled}
+                    onChange={item.onToggle!}
+                  />
+                ) : item.isExpandable ? (
+                  <MenuItem
+                    key={item.label}
+                    icon={item.icon}
+                    label={item.label}
+                    trailing={
+                      <span className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>
+                        {item.statusLabel}
+                      </span>
+                    }
+                    onClick={() => {
+                      if (item.label === 'Active Sessions') toast.info('Session management coming soon');
+                      if (item.label === 'Login History') setShowLoginHistory(!showLoginHistory);
+                    }}
+                  />
+                ) : (
+                  <MenuItem
+                    key={item.label}
+                    icon={item.icon}
+                    label={item.label}
+                    trailing={
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="rounded-full px-2 py-0.5 text-[10px] font-bold"
+                          style={{
+                            color: item.enabled ? 'var(--sp-secondary)' : 'var(--sp-outline)',
+                            background: item.enabled ? 'var(--sp-secondary-container)' : 'var(--sp-surface-container)',
+                          }}
+                        >
+                          {item.statusLabel}
+                        </span>
+                        <span className="ms" style={{ color: 'var(--sp-outline)', fontSize: 18 }}>chevron_right</span>
+                      </div>
+                    }
+                    onClick={() => item.screen && setScreen(item.screen)}
+                  />
+                )
+              ))}
             </div>
           </MenuSection>
 
-          {/* Actions */}
-          <MenuSection title="Account Actions">
-            <div className="divide-y divide-[var(--sp-outline-variant)]">
-              <MenuItem icon="lock" label="Change Password" onClick={() => toast.info('Password change flow')} />
-              <MenuItem icon="devices" label="Device Management" onClick={() => setShowDevices(!showDevices)} />
-            </div>
-          </MenuSection>
-
-          {/* Device List */}
+          {/* Login History (expandable) */}
           <AnimatePresence>
-            {showDevices && (
+            {showLoginHistory && (
               <motion.div
                 initial={{ opacity: 0, height: 0 }}
                 animate={{ opacity: 1, height: 'auto' }}
                 exit={{ opacity: 0, height: 0 }}
                 transition={{ duration: 0.3 }}
               >
-                <MenuSection title="Logged-In Devices">
+                <MenuSection title="Recent Activity">
                   <div className="divide-y divide-[var(--sp-outline-variant)]">
-                    {MOCK_DEVICES.map((device) => (
-                      <div key={device.id} className="flex items-center gap-3 px-4 py-3.5">
-                        <span className="ms" style={{ color: 'var(--sp-on-surface-variant)' }}>
-                          {device.icon}
-                        </span>
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm font-medium truncate" style={{ color: 'var(--sp-on-surface)' }}>
-                            {device.name}
-                            {device.isCurrent && (
-                              <span className="ml-2 inline-block rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">
-                                Current
-                              </span>
-                            )}
-                          </p>
-                          <p className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>
-                            {device.lastActive}
-                          </p>
-                        </div>
-                        {!device.isCurrent && (
-                          <button
-                            className="touch-feedback text-xs font-semibold px-2 py-1 rounded-lg"
-                            style={{ color: 'var(--sp-error)', background: 'var(--sp-error-container)' }}
-                          >
-                            Remove
-                          </button>
-                        )}
+                    <div className="flex items-start gap-3 px-4 py-3.5">
+                      <span className="ms mt-0.5 ms-filled text-emerald-500" style={{ fontSize: 20 }}>login</span>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-medium" style={{ color: 'var(--sp-on-surface)' }}>Logged in from this device</p>
+                        <p className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>Today</p>
                       </div>
-                    ))}
+                    </div>
+                    <div className="flex items-start gap-3 px-4 py-3.5">
+                      <span className="ms mt-0.5 ms-filled text-sky-500" style={{ fontSize: 20 }}>verified_user</span>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-medium" style={{ color: 'var(--sp-on-surface)' }}>Account created</p>
+                        <p className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>{currentUser.createdAt ? relativeTime(currentUser.createdAt) : 'N/A'}</p>
+                      </div>
+                    </div>
                   </div>
                 </MenuSection>
               </motion.div>
             )}
           </AnimatePresence>
 
-          {/* Activity Log */}
-          <MenuSection title="Activity Log">
-            <div className="divide-y divide-[var(--sp-outline-variant)]">
-              {MOCK_ACTIVITY.map((item) => (
-                <div key={item.id} className="flex items-start gap-3 px-4 py-3.5">
-                  <span
-                    className={`ms mt-0.5 ${
-                      item.type === 'success'
-                        ? 'ms-filled text-emerald-500'
-                        : item.type === 'warning'
-                          ? 'ms-filled text-amber-500'
-                          : 'text-sky-500'
-                    }`}
-                    style={{ fontSize: 20 }}
-                  >
-                    {item.icon}
-                  </span>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium" style={{ color: 'var(--sp-on-surface)' }}>
-                      {item.action}
-                    </p>
-                    <p className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>
-                      {item.time}
-                    </p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </MenuSection>
-
-          {/* Authenticator Setup */}
-          <motion.div variants={fadeUpVariants} custom={6}>
-            <button
-              onClick={() => setScreen('authenticator-setup')}
-              className="touch-feedback glass-card standard-shadow flex w-full items-center gap-3 rounded-2xl px-4 py-3.5"
-              style={{ color: 'var(--sp-primary)' }}
-            >
-              <span className="ms ms-filled" style={{ color: 'var(--sp-primary)' }}>qr_code_2</span>
-              <span className="text-sm font-semibold">Authenticator App Setup</span>
-              <span className="ms ml-auto" style={{ color: 'var(--sp-outline)', fontSize: 18 }}>chevron_right</span>
-            </button>
-          </motion.div>
-
           {/* Freeze Account */}
-          <motion.div variants={fadeUpVariants} custom={7}>
+          <motion.div variants={fadeUpVariants} custom={5}>
             <button
               onClick={() => {
                 setIsFrozen(!isFrozen);
@@ -807,7 +875,7 @@ export function SecurityScreen() {
                   isFrozen ? 'Account unfrozen successfully' : 'Account frozen. All transactions are disabled.'
                 );
               }}
-              className={`touch-feedback flex w-full items-center justify-center gap-2 rounded-2xl px-4 py-3.5 text-sm font-semibold shadow-sm transition-colors ${
+              className={`touch-feedback btn-ghost flex w-full items-center justify-center gap-2 rounded-2xl px-4 py-3.5 text-sm font-semibold transition-colors ${
                 isFrozen
                   ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
                   : 'bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-300'
@@ -827,7 +895,7 @@ export function SecurityScreen() {
 // 4. NOTIFICATIONS SCREEN
 // ═══════════════════════════════════════════════════════════════════
 
-type NotifFilter = 'all' | 'transfer' | 'payment' | 'promo' | 'security';
+type NotifFilter = 'all' | 'unread' | 'transactions' | 'system';
 
 export function NotificationsScreen() {
   const goBack = useAppStore((s) => s.goBack);
@@ -837,21 +905,32 @@ export function NotificationsScreen() {
   const setNotifications = useAppStore((s) => s.setNotifications);
 
   const [activeFilter, setActiveFilter] = useState<NotifFilter>('all');
-  const [refreshing, setRefreshing] = useState(false);
+  const [markingAll, setMarkingAll] = useState(false);
 
   const filteredNotifications = useMemo(() => {
-    if (activeFilter === 'all') return notifications;
-    return notifications.filter((n) => n.type === activeFilter);
+    switch (activeFilter) {
+      case 'unread':
+        return notifications.filter((n) => !n.read);
+      case 'transactions':
+        return notifications.filter((n) => ['transfer', 'payment', 'topup'].includes(n.type));
+      case 'system':
+        return notifications.filter((n) => ['security', 'system', 'promo', 'ai_suggestion'].includes(n.type));
+      default:
+        return notifications;
+    }
   }, [notifications, activeFilter]);
 
   const handleMarkAllRead = async () => {
-    if (!currentUser) return;
+    if (!currentUser || markingAll) return;
+    setMarkingAll(true);
     try {
       await markAllNotificationsRead(currentUser.uid);
       setNotifications(notifications.map((n) => ({ ...n, read: true })));
       toast.success('All notifications marked as read');
     } catch {
       toast.error('Failed to mark all as read');
+    } finally {
+      setMarkingAll(false);
     }
   };
 
@@ -866,7 +945,6 @@ export function NotificationsScreen() {
         // silent fail
       }
     }
-    // Navigate based on type
     const screenMap: Record<string, AppScreen> = {
       transfer: 'history',
       payment: 'history',
@@ -878,17 +956,11 @@ export function NotificationsScreen() {
     if (target) setScreen(target);
   };
 
-  const handleRefresh = () => {
-    setRefreshing(true);
-    setTimeout(() => setRefreshing(false), 1200);
-  };
-
   const filterTabs: { key: NotifFilter; label: string }[] = [
     { key: 'all', label: 'All' },
-    { key: 'transfer', label: 'Transfer' },
-    { key: 'payment', label: 'Payment' },
-    { key: 'promo', label: 'Promo' },
-    { key: 'security', label: 'Security' },
+    { key: 'unread', label: 'Unread' },
+    { key: 'transactions', label: 'Transactions' },
+    { key: 'system', label: 'System' },
   ];
 
   return (
@@ -900,12 +972,11 @@ export function NotificationsScreen() {
       exit="exit"
     >
       {/* Header */}
-      <header className="sticky top-0 z-30 glass px-4 pb-3 pt-3">
+      <header className="sticky top-0 z-30 glass-strong px-4 pb-3 pt-3">
         <div className="flex items-center gap-3">
           <button
             onClick={goBack}
-            className="flex h-10 w-10 items-center justify-center rounded-full touch-feedback"
-            style={{ background: 'var(--sp-surface-container)' }}
+            className="btn-ghost flex h-10 w-10 items-center justify-center rounded-full"
             aria-label="Go back"
           >
             <span className="ms" style={{ color: 'var(--sp-on-surface)' }}>arrow_back</span>
@@ -913,18 +984,20 @@ export function NotificationsScreen() {
           <h1 className="flex-1 text-lg font-bold" style={{ color: 'var(--sp-on-surface)' }}>
             Notifications
           </h1>
-          <button
-            onClick={handleMarkAllRead}
-            className="touch-feedback rounded-full px-3 py-1.5 text-xs font-semibold"
-            style={{ color: 'var(--sp-primary)', background: 'var(--sp-surface-container)' }}
-          >
-            Mark All Read
-          </button>
+          {notifications.some((n) => !n.read) && (
+            <button
+              onClick={handleMarkAllRead}
+              disabled={markingAll}
+              className="btn-secondary touch-feedback rounded-full px-3 py-1.5 text-xs font-semibold disabled:opacity-50"
+            >
+              {markingAll ? 'Marking...' : 'Mark all read'}
+            </button>
+          )}
         </div>
       </header>
 
       {/* Filter Tabs */}
-      <div className="sticky top-[56px] z-20 glass px-4 pb-2 pt-1">
+      <div className="sticky top-[56px] z-20 glass-strong px-4 pb-2 pt-1">
         <div className="no-scrollbar flex gap-2 overflow-x-auto">
           {filterTabs.map((tab) => (
             <button
@@ -938,27 +1011,15 @@ export function NotificationsScreen() {
               }
             >
               {tab.label}
+              {tab.key === 'unread' && (
+                <span className="ml-1 opacity-70">
+                  ({notifications.filter((n) => !n.read).length})
+                </span>
+              )}
             </button>
           ))}
         </div>
       </div>
-
-      {/* Pull to refresh indicator */}
-      <AnimatePresence>
-        {refreshing && (
-          <motion.div
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            className="flex justify-center py-3"
-          >
-            <div
-              className="h-6 w-6 animate-spin rounded-full border-2 border-t-transparent"
-              style={{ borderColor: 'var(--sp-primary)', borderTopColor: 'transparent' }}
-            />
-          </motion.div>
-        )}
-      </AnimatePresence>
 
       {/* Notification List */}
       <div className="custom-scrollbar mx-auto max-w-lg overflow-y-auto px-4 pb-8 pt-2" style={{ maxHeight: 'calc(100dvh - 110px)' }}>
@@ -977,10 +1038,12 @@ export function NotificationsScreen() {
               </span>
             </div>
             <p className="text-base font-semibold" style={{ color: 'var(--sp-on-surface)' }}>
-              No notifications yet
+              {activeFilter === 'unread' ? 'All caught up!' : 'No notifications yet'}
             </p>
-            <p className="mt-1 text-sm" style={{ color: 'var(--sp-on-surface-variant)' }}>
-              We&apos;ll let you know when something arrives
+            <p className="mt-1 text-sm text-center" style={{ color: 'var(--sp-on-surface-variant)' }}>
+              {activeFilter === 'unread'
+                ? "You've read all your notifications"
+                : "We'll let you know when something arrives"}
             </p>
           </motion.div>
         ) : (
@@ -990,15 +1053,15 @@ export function NotificationsScreen() {
             animate="visible"
             key={activeFilter}
           >
-            {filteredNotifications.map((notif, i) => {
+            {filteredNotifications.map((notif) => {
               const iconInfo = getNotifIcon(notif.type);
               return (
                 <motion.button
                   key={notif.id}
-                  variants={slideInRight}
+                  variants={scaleIn}
                   onClick={() => handleNotifTap(notif)}
-                  className={`touch-feedback mb-2 flex w-full items-start gap-3 rounded-2xl p-4 text-left transition-colors ${
-                    notif.read ? '' : 'glass-card standard-shadow'
+                  className={`touch-feedback hover-lift mb-2 flex w-full items-start gap-3 rounded-2xl p-4 text-left transition-colors ${
+                    notif.read ? '' : 'card-premium shadow-medium'
                   }`}
                   style={!notif.read ? {} : { background: 'transparent' }}
                 >
@@ -1054,39 +1117,40 @@ const QUICK_ACTIONS = [
   { label: 'Financial Health', icon: 'monitor_heart', key: 'health' },
 ] as const;
 
-function generateAIResponse(
-  action: string,
+function generateLocalAIResponse(
+  text: string,
   transactions: ReturnType<typeof useAppStore.getState>['transactions'],
   billReminders: ReturnType<typeof useAppStore.getState>['billReminders'],
   wallets: ReturnType<typeof useAppStore.getState>['wallets'],
+  investments: ReturnType<typeof useAppStore.getState>['investments'],
 ): string {
   const txns = transactions || [];
   const bills = billReminders || [];
+  const walletList = wallets || [];
+  const invs = investments || [];
 
-  if (action === 'analyze') {
+  const lower = text.toLowerCase();
+
+  // Keyword-based local response system
+  if (lower.includes('spend') || lower.includes('analyz') || lower.includes('expense')) {
     if (txns.length === 0) {
       return "I don't have any transaction data to analyze yet. Start making some transactions and I'll be able to give you detailed insights into your spending patterns!";
     }
-
     const expenses = txns.filter((t) =>
       ['transfer_out', 'payment', 'withdraw', 'qris', 'split_bill'].includes(t.type)
     );
     const income = txns.filter((t) =>
       ['transfer_in', 'topup', 'reward'].includes(t.type)
     );
-
     const categoryMap: Record<string, number> = {};
     expenses.forEach((t) => {
       const cat = t.category || 'Other';
       categoryMap[cat] = (categoryMap[cat] || 0) + t.amount;
     });
-
     const totalExpense = expenses.reduce((sum, t) => sum + t.amount, 0);
     const totalIncome = income.reduce((sum, t) => sum + t.amount, 0);
-
     const sortedCats = Object.entries(categoryMap).sort(([, a], [, b]) => b - a);
     const currency = txns[0]?.currency || 'IDR';
-
     let response = `📊 **Spending Analysis**\n\n`;
     response += `Total Income: ${formatCurrency(totalIncome, currency)}\n`;
     response += `Total Expenses: ${formatCurrency(totalExpense, currency)}\n\n`;
@@ -1095,31 +1159,23 @@ function generateAIResponse(
       const pct = totalExpense > 0 ? ((amount / totalExpense) * 100).toFixed(1) : '0';
       response += `${i + 1}. ${cat}: ${formatCurrency(amount, currency)} (${pct}%)\n`;
     });
-
     if (sortedCats.length > 0) {
-      const topCat = sortedCats[0][0];
-      const topPct = totalExpense > 0 ? ((sortedCats[0][1] / totalExpense) * 100).toFixed(0) : '0';
-      response += `\n💡 Your highest spending category is **${topCat}** at ${topPct}% of total expenses. Consider setting a budget for this category.`;
+      response += `\n💡 Your highest spending category is **${sortedCats[0][0]}**. Consider setting a budget for this category.`;
     }
-
     return response;
   }
 
-  if (action === 'predict') {
+  if (lower.includes('bill') || lower.includes('predict') || lower.includes('upcoming')) {
     if (bills.length === 0) {
       return "You don't have any bill reminders set up yet. Add your recurring bills and I'll help you predict and manage upcoming payments!";
     }
-
     const upcoming = bills
       .filter((b) => !b.isPaid && new Date(b.dueDate) >= new Date())
       .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime());
-
     const totalUpcoming = upcoming.reduce((sum, b) => sum + b.amount, 0);
     const currency = bills[0]?.currency || 'IDR';
-
     let response = `📅 **Upcoming Bill Predictions**\n\n`;
     response += `You have ${upcoming.length} upcoming bill(s) totaling ${formatCurrency(totalUpcoming, currency)}.\n\n`;
-
     upcoming.slice(0, 5).forEach((bill) => {
       const due = new Date(bill.dueDate);
       const daysLeft = Math.ceil((due.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
@@ -1127,112 +1183,112 @@ function generateAIResponse(
       response += `${emoji} **${bill.name}** — ${formatCurrency(bill.amount, currency)}\n`;
       response += `   Due in ${daysLeft} day(s) • ${bill.isRecurring ? `Recurring: ${bill.recurringCycle}` : 'One-time'}\n\n`;
     });
-
-    const walletBalance = wallets.reduce((sum, w) => sum + w.balance, 0);
+    const walletBalance = walletList.reduce((sum, w) => sum + w.balance, 0);
     if (walletBalance < totalUpcoming) {
-      response += `⚠️ Your current balance (${formatCurrency(walletBalance, currency)}) may not cover all upcoming bills. Consider topping up soon.`;
+      response += `⚠️ Your current balance may not cover all upcoming bills. Consider topping up soon.`;
     } else {
-      response += `✅ Your current balance can cover all upcoming bills with ${formatCurrency(walletBalance - totalUpcoming, currency)} remaining.`;
+      response += `✅ Your current balance can cover all upcoming bills.`;
     }
-
     return response;
   }
 
-  if (action === 'savings') {
+  if (lower.includes('sav') || lower.includes('tip')) {
     if (txns.length === 0) {
       return "Start tracking your expenses and I'll provide personalized savings tips based on your actual spending patterns!";
     }
-
     const expenses = txns.filter((t) =>
       ['transfer_out', 'payment', 'withdraw', 'qris', 'split_bill'].includes(t.type)
     );
     const income = txns.filter((t) =>
       ['transfer_in', 'topup', 'reward'].includes(t.type)
     );
-
     const totalExpense = expenses.reduce((sum, t) => sum + t.amount, 0);
     const totalIncome = income.reduce((sum, t) => sum + t.amount, 0);
-    const currency = txns[0]?.currency || 'IDR';
     const savingsRate = totalIncome > 0 ? ((totalIncome - totalExpense) / totalIncome) * 100 : 0;
-
     const tips: string[] = [];
     tips.push(`Your current savings rate is **${savingsRate.toFixed(1)}%**. The recommended rate is 20% or higher.`);
-
     if (savingsRate < 20) {
-      const targetSavings = totalIncome * 0.2;
-      const neededReduction = totalExpense - (totalIncome - targetSavings);
-      tips.push(`💡 Try to reduce monthly expenses by ${formatCurrency(Math.max(0, neededReduction), currency)} to hit the 20% savings goal.`);
+      tips.push(`💡 Try to reduce monthly expenses to hit the 20% savings goal.`);
     }
-
-    const categoryMap: Record<string, number> = {};
-    expenses.forEach((t) => {
-      const cat = t.category || 'Other';
-      categoryMap[cat] = (categoryMap[cat] || 0) + t.amount;
-    });
-    const sortedCats = Object.entries(categoryMap).sort(([, a], [, b]) => b - a);
-    if (sortedCats.length > 0) {
-      tips.push(`💡 Your biggest expense is **${sortedCats[0][0]}**. Look for cheaper alternatives or set a monthly cap.`);
-    }
-
     tips.push(`💡 Automate your savings — set up auto-transfer to your savings wallet right after receiving income.`);
     tips.push(`💡 Review subscriptions regularly and cancel unused ones.`);
     tips.push(`💡 Use the 50/30/20 rule: 50% needs, 30% wants, 20% savings.`);
-
     let response = `💡 **Personalized Savings Tips**\n\n`;
     response += tips.join('\n\n');
     return response;
   }
 
-  if (action === 'health') {
+  if (lower.includes('health') || lower.includes('score') || lower.includes('financial')) {
     if (txns.length === 0) {
-      return "I need some transaction data to calculate your financial health score. Make some transactions and come back for a detailed assessment!";
+      return "I need some transaction data to calculate your financial health score. Make some transactions and come back!";
     }
-
     const expenses = txns.filter((t) =>
       ['transfer_out', 'payment', 'withdraw', 'qris', 'split_bill'].includes(t.type)
     );
     const income = txns.filter((t) =>
       ['transfer_in', 'topup', 'reward'].includes(t.type)
     );
-
     const totalExpense = expenses.reduce((sum, t) => sum + t.amount, 0);
     const totalIncome = income.reduce((sum, t) => sum + t.amount, 0);
     const currency = txns[0]?.currency || 'IDR';
     const savingsRate = totalIncome > 0 ? ((totalIncome - totalExpense) / totalIncome) * 100 : 0;
-
     let score = 50;
     if (savingsRate >= 20) score += 20;
     else if (savingsRate >= 10) score += 10;
     else score -= 10;
-
-    if (totalExpense / (income.length || 1) < totalIncome / (income.length || 1) * 0.7) score += 10;
     if (bills.length > 0 && bills.filter((b) => b.isPaid).length === bills.length) score += 10;
-    if (txns.length > 20) score += 10;
     score = Math.min(100, Math.max(0, score));
-
-    const scoreLabel =
-      score >= 80 ? 'Excellent 🟢' : score >= 60 ? 'Good 🟡' : score >= 40 ? 'Fair 🟠' : 'Needs Improvement 🔴';
-
+    const scoreLabel = score >= 80 ? 'Excellent 🟢' : score >= 60 ? 'Good 🟡' : score >= 40 ? 'Fair 🟠' : 'Needs Improvement 🔴';
     let response = `🏥 **Financial Health Score**\n\n`;
     response += `**Overall Score: ${score}/100** — ${scoreLabel}\n\n`;
-    response += `**Breakdown:**\n`;
     response += `• Income: ${formatCurrency(totalIncome, currency)}\n`;
     response += `• Expenses: ${formatCurrency(totalExpense, currency)}\n`;
     response += `• Savings Rate: ${savingsRate.toFixed(1)}%\n`;
     response += `• Bills Paid: ${bills.filter((b) => b.isPaid).length}/${bills.length}\n\n`;
-
     if (score >= 80) {
-      response += `🌟 Great job! Your finances are in excellent shape. Keep up the disciplined saving and spending habits.`;
+      response += `🌟 Great job! Your finances are in excellent shape.`;
     } else if (score >= 60) {
-      response += `👍 Good progress! Focus on increasing your savings rate and staying on top of bill payments to improve your score.`;
+      response += `👍 Good progress! Focus on increasing your savings rate.`;
     } else {
-      response += `⚠️ Your financial health needs attention. Try to increase income, reduce unnecessary expenses, and set up a budget.`;
+      response += `⚠️ Your financial health needs attention. Try to reduce unnecessary expenses and set up a budget.`;
     }
-
     return response;
   }
 
-  return "I'm Sigma AI, your financial assistant. I can help you analyze spending, predict bills, give savings tips, and assess your financial health. Try one of the quick actions below!";
+  if (lower.includes('invest') || lower.includes('portfolio') || lower.includes('stock')) {
+    if (invs.length === 0) {
+      return "You don't have any investments yet. Head to the Investments screen to start building your portfolio! I'd recommend diversifying across different asset types.";
+    }
+    const totalInvested = invs.reduce((s, i) => s + i.amount, 0);
+    const currency = invs[0]?.units ? 'IDR' : 'IDR';
+    let response = `📈 **Investment Portfolio Overview**\n\n`;
+    response += `Total Invested: ${formatCurrency(totalInvested, currency)}\n`;
+    response += `Active Positions: ${invs.length}\n\n`;
+    invs.slice(0, 5).forEach((inv) => {
+      const emoji = inv.changePercent >= 0 ? '🟢' : '🔴';
+      response += `${emoji} **${inv.name}** (${inv.symbol}) — ${formatCurrency(inv.currentPrice * inv.units, currency)}\n`;
+      response += `   Change: ${inv.changePercent >= 0 ? '+' : ''}${inv.changePercent.toFixed(2)}%\n\n`;
+    });
+    response += `💡 Tip: Regular portfolio rebalancing helps manage risk. Review your allocation quarterly.`;
+    return response;
+  }
+
+  if (lower.includes('budget') || lower.includes('limit')) {
+    return `📋 **Budget Management Tips**\n\n` +
+      `1. **Track every expense** — Use SigmaPay for all transactions so I can analyze your spending\n` +
+      `2. **Set category limits** — Allocate specific amounts for food, transport, entertainment, etc.\n` +
+      `3. **50/30/20 Rule** — 50% for needs, 30% for wants, 20% for savings and debt repayment\n` +
+      `4. **Review weekly** — Check your spending against budget every Sunday\n` +
+      `5. **Use bill reminders** — Never miss a payment and avoid late fees\n\n` +
+      `💡 Want me to analyze your current spending to suggest a personalized budget?`;
+  }
+
+  if (lower.includes('hello') || lower.includes('hi') || lower.includes('hey')) {
+    return `Hello! 👋 I'm **Sigma AI**, your personal financial assistant. How can I help you today?\n\n` +
+      `I can:\n• 📊 Analyze your spending patterns\n• 📅 Predict upcoming bills\n• 💡 Give personalized savings tips\n• 🏥 Assess your financial health\n• 📈 Review your investment portfolio\n\nJust ask or use the quick actions below!`;
+  }
+
+  return "I'm Sigma AI, your financial assistant. I can help you with:\n\n• **Spending Analysis** — understand where your money goes\n• **Bill Predictions** — plan for upcoming payments\n• **Savings Tips** — build better financial habits\n• **Financial Health** — get your financial score\n• **Investment Review** — check your portfolio\n\nTry asking about any of these topics!";
 }
 
 export function AiChatScreen() {
@@ -1240,13 +1296,14 @@ export function AiChatScreen() {
   const transactions = useAppStore((s) => s.transactions);
   const billReminders = useAppStore((s) => s.billReminders);
   const wallets = useAppStore((s) => s.wallets);
+  const investments = useAppStore((s) => s.investments);
 
   const [messages, setMessages] = useState<LocalChatMessage[]>([
     {
       id: 'welcome',
       role: 'assistant',
       content:
-        "Hi! I'm **Sigma AI**, your personal financial assistant. 🤖\n\nI can help you:\n• 📊 Analyze your spending patterns\n• 📅 Predict upcoming bills\n• 💡 Give personalized savings tips\n• 🏥 Assess your financial health\n\nTry a quick action below or ask me anything!",
+        "Hi! I'm **Sigma AI**, your personal financial assistant. 🤖\n\nI can help you:\n• 📊 Analyze your spending patterns\n• 📅 Predict upcoming bills\n• 💡 Give personalized savings tips\n• 🏥 Assess your financial health\n• 📈 Review your investments\n\nTry a quick action below or ask me anything!",
       timestamp: new Date().toISOString(),
     },
   ]);
@@ -1275,19 +1332,18 @@ export function AiChatScreen() {
       setInput('');
       setIsTyping(true);
 
-      // Simulate AI thinking delay
       setTimeout(() => {
         const aiMsg: LocalChatMessage = {
           id: `ai-${Date.now()}`,
           role: 'assistant',
-          content: generateAIResponse(text.toLowerCase(), transactions, billReminders, wallets),
+          content: generateLocalAIResponse(text, transactions, billReminders, wallets, investments),
           timestamp: new Date().toISOString(),
         };
         setMessages((prev) => [...prev, aiMsg]);
         setIsTyping(false);
       }, 800 + Math.random() * 700);
     },
-    [transactions, billReminders, wallets],
+    [transactions, billReminders, wallets, investments],
   );
 
   const handleQuickAction = (key: string, label: string) => {
@@ -1310,12 +1366,11 @@ export function AiChatScreen() {
       exit="exit"
     >
       {/* Header */}
-      <header className="shrink-0 glass px-4 pb-3 pt-3">
+      <header className="shrink-0 glass-strong px-4 pb-3 pt-3">
         <div className="flex items-center gap-3">
           <button
             onClick={goBack}
-            className="flex h-10 w-10 items-center justify-center rounded-full touch-feedback"
-            style={{ background: 'var(--sp-surface-container)' }}
+            className="btn-ghost flex h-10 w-10 items-center justify-center rounded-full"
             aria-label="Go back"
           >
             <span className="ms" style={{ color: 'var(--sp-on-surface)' }}>arrow_back</span>
@@ -1324,10 +1379,16 @@ export function AiChatScreen() {
             <h1 className="text-lg font-bold" style={{ color: 'var(--sp-on-surface)' }}>
               Sigma AI
             </h1>
+            <p className="text-[10px] font-medium" style={{ color: 'var(--sp-secondary)' }}>
+              Financial Assistant
+            </p>
           </div>
-          <span className="ms ms-filled" style={{ fontSize: 28, color: 'var(--sp-tertiary)' }}>
-            psychology
-          </span>
+          <div
+            className="flex h-10 w-10 items-center justify-center rounded-full shadow-medium"
+            style={{ background: 'linear-gradient(135deg, var(--sp-primary), var(--sp-tertiary))' }}
+          >
+            <SigmaIcon size={20} className="text-white" />
+          </div>
         </div>
       </header>
 
@@ -1342,13 +1403,13 @@ export function AiChatScreen() {
           {messages.map((msg) => (
             <motion.div
               key={msg.id}
-              variants={slideInRight}
+              variants={scaleIn}
               className={`flex gap-2 ${msg.role === 'user' ? 'flex-row-reverse' : 'flex-row'}`}
             >
               {msg.role === 'assistant' && (
                 <div
-                  className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
-                  style={{ background: 'linear-gradient(135deg, var(--sp-tertiary), var(--sp-tertiary-container))' }}
+                  className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full shadow-medium"
+                  style={{ background: 'linear-gradient(135deg, var(--sp-primary), var(--sp-tertiary))' }}
                 >
                   <SigmaIcon size={16} className="text-white" />
                 </div>
@@ -1361,13 +1422,12 @@ export function AiChatScreen() {
                 }`}
                 style={
                   msg.role === 'user'
-                    ? { backgroundColor: 'var(--sp-primary-container)', color: 'var(--sp-on-primary)' }
+                    ? { backgroundColor: 'var(--sp-primary)', color: 'var(--sp-on-primary)' }
                     : { backgroundColor: 'var(--sp-surface-container-low)', color: 'var(--sp-on-surface)' }
                 }
               >
                 <div className="whitespace-pre-wrap">
                   {msg.content.split('\n').map((line, i) => {
-                    // Simple markdown bold
                     const parts = line.split(/(\*\*.*?\*\*)/g);
                     return (
                       <span key={i}>
@@ -1394,25 +1454,29 @@ export function AiChatScreen() {
               className="flex gap-2"
             >
               <div
-                className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
-                style={{ background: 'linear-gradient(135deg, var(--sp-tertiary), var(--sp-tertiary-container))' }}
+                className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full shadow-medium"
+                style={{ background: 'linear-gradient(135deg, var(--sp-primary), var(--sp-tertiary))' }}
               >
                 <SigmaIcon size={16} className="text-white" />
               </div>
               <div
-                className="rounded-2xl rounded-tl-md px-4 py-3"
-                style={{ backgroundColor: 'var(--sp-surface-container-low)' }}
+                className="card-premium rounded-2xl rounded-tl-md px-4 py-3"
               >
-                <div className="flex gap-1">
-                  {[0, 1, 2].map((i) => (
-                    <motion.div
-                      key={i}
-                      className="h-2 w-2 rounded-full"
-                      style={{ backgroundColor: 'var(--sp-outline)' }}
-                      animate={{ opacity: [0.3, 1, 0.3] }}
-                      transition={{ duration: 1, repeat: Infinity, delay: i * 0.2 }}
-                    />
-                  ))}
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-medium" style={{ color: 'var(--sp-on-surface-variant)' }}>
+                    Sigma AI is thinking
+                  </span>
+                  <div className="flex gap-1">
+                    {[0, 1, 2].map((i) => (
+                      <motion.div
+                        key={i}
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: 'var(--sp-primary)' }}
+                        animate={{ opacity: [0.3, 1, 0.3] }}
+                        transition={{ duration: 1, repeat: Infinity, delay: i * 0.2 }}
+                      />
+                    ))}
+                  </div>
                 </div>
               </div>
             </motion.div>
@@ -1420,8 +1484,8 @@ export function AiChatScreen() {
         </motion.div>
       </div>
 
-      {/* Quick Actions */}
-      <div className="shrink-0 border-t px-4 pt-3" style={{ borderColor: 'var(--sp-outline-variant)' }}>
+      {/* Quick Actions & Input */}
+      <div className="shrink-0 border-t px-4 pt-3" style={{ borderColor: 'var(--sp-outline-variant)', background: 'var(--sp-surface-container-lowest)' }}>
         <div className="no-scrollbar mb-3 flex gap-2 overflow-x-auto">
           {QUICK_ACTIONS.map((action) => (
             <button
@@ -1433,7 +1497,7 @@ export function AiChatScreen() {
                 color: 'var(--sp-on-surface)',
               }}
             >
-              <span className="ms" style={{ fontSize: 16, color: 'var(--sp-tertiary)' }}>
+              <span className="ms" style={{ fontSize: 16, color: 'var(--sp-primary)' }}>
                 {action.icon}
               </span>
               {action.label}
@@ -1441,7 +1505,6 @@ export function AiChatScreen() {
           ))}
         </div>
 
-        {/* Input */}
         <div className="flex items-center gap-2 pb-4">
           <input
             ref={inputRef}
@@ -1450,18 +1513,12 @@ export function AiChatScreen() {
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
             placeholder="Ask Sigma AI anything..."
-            className="flex-1 rounded-full px-4 py-3 text-sm outline-none transition-shadow focus:ring-2"
-            style={{
-              backgroundColor: 'var(--sp-surface-container)',
-              color: 'var(--sp-on-surface)',
-              ringColor: 'var(--sp-primary)',
-            }}
+            className="input-premium flex-1 rounded-full"
           />
           <button
             onClick={() => sendMessage(input)}
-            disabled={!input.trim()}
-            className="touch-feedback flex h-11 w-11 items-center justify-center rounded-full text-white transition-opacity disabled:opacity-40"
-            style={{ backgroundColor: 'var(--sp-primary)' }}
+            disabled={!input.trim() || isTyping}
+            className="btn-primary touch-feedback flex h-11 w-11 items-center justify-center rounded-full text-white transition-opacity disabled:opacity-40"
             aria-label="Send message"
           >
             <span className="ms ms-filled" style={{ fontSize: 20 }}>send</span>
@@ -1478,48 +1535,128 @@ export function AiChatScreen() {
 
 const KYC_STEPS = [
   { label: 'Personal Info', icon: 'person' },
-  { label: 'ID Document', icon: 'badge' },
+  { label: 'ID Upload', icon: 'badge' },
   { label: 'Selfie', icon: 'photo_camera' },
-  { label: 'Verification', icon: 'verified' },
+  { label: 'Address Proof', icon: 'home' },
 ];
 
 export function KycScreen() {
   const goBack = useAppStore((s) => s.goBack);
   const currentUser = useAppStore((s) => s.currentUser);
+  const setScreen = useAppStore((s) => s.setScreen);
 
   const [step, setStep] = useState(0);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [fullName, setFullName] = useState(currentUser?.fullName || '');
   const [idNumber, setIdNumber] = useState('');
   const [idType, setIdType] = useState<'KTP' | 'Passport'>('KTP');
   const [dob, setDob] = useState('');
   const [address, setAddress] = useState('');
-  const [documentUploaded, setDocumentUploaded] = useState(false);
+  const [idUploaded, setIdUploaded] = useState(false);
   const [selfieTaken, setSelfieTaken] = useState(false);
+  const [addressUploaded, setAddressUploaded] = useState(false);
 
   const isStepValid = useMemo(() => {
     switch (step) {
       case 0:
         return fullName.trim() !== '' && idNumber.trim() !== '' && dob !== '';
       case 1:
-        return documentUploaded;
+        return idUploaded;
       case 2:
         return selfieTaken;
       case 3:
-        return true;
+        return addressUploaded && address.trim() !== '';
       default:
         return false;
     }
-  }, [step, fullName, idNumber, dob, documentUploaded, selfieTaken]);
+  }, [step, fullName, idNumber, dob, idUploaded, selfieTaken, addressUploaded, address]);
+
+  const progressPercent = ((step + (isStepValid ? 1 : 0)) / KYC_STEPS.length) * 100;
 
   const handleNext = () => {
-    if (step < 3) setStep(step + 1);
+    if (step < KYC_STEPS.length - 1) {
+      setStep(step + 1);
+    } else {
+      handleSubmit();
+    }
+  };
+
+  const handleSubmit = async () => {
+    if (!currentUser) return;
+    setIsSubmitting(true);
+    try {
+      await updateUserProfile(currentUser.uid, { kycStatus: 'pending' });
+      useAppStore.getState().setUser({ ...currentUser, kycStatus: 'pending' });
+      toast.success('KYC submitted for verification');
+      goBack();
+    } catch {
+      toast.error('Failed to submit KYC');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleBack = () => {
     if (step > 0) setStep(step - 1);
     else goBack();
   };
+
+  if (!currentUser) {
+    return (
+      <motion.div
+        className="flex min-h-dvh items-center justify-center bg-[var(--sp-surface)]"
+        variants={pageVariants}
+        initial="initial"
+        animate="animate"
+        exit="exit"
+      >
+        <div className="flex flex-col items-center gap-3">
+          <span className="ms" style={{ fontSize: 36, color: 'var(--sp-outline)' }}>badge</span>
+          <p className="text-sm" style={{ color: 'var(--sp-on-surface-variant)' }}>Loading KYC...</p>
+        </div>
+      </motion.div>
+    );
+  }
+
+  // If already verified
+  if (currentUser.kycStatus === 'verified') {
+    return (
+      <motion.div
+        className="no-scrollbar flex min-h-dvh flex-col bg-[var(--sp-surface)]"
+        variants={pageVariants}
+        initial="initial"
+        animate="animate"
+        exit="exit"
+      >
+        <ScreenHeader title="Identity Verification" onBack={goBack} />
+        <div className="flex flex-1 items-center justify-center px-4">
+          <motion.div
+            initial={{ scale: 0.8, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            transition={{ type: 'spring', stiffness: 200, damping: 15 }}
+            className="card-premium shadow-premium rounded-2xl p-8 text-center max-w-sm"
+          >
+            <div
+              className="mx-auto mb-4 flex h-20 w-20 items-center justify-center rounded-full"
+              style={{ background: 'var(--sp-secondary-container)' }}
+            >
+              <span className="ms ms-filled" style={{ fontSize: 40, color: 'var(--sp-secondary)' }}>verified_user</span>
+            </div>
+            <h2 className="text-lg font-bold" style={{ color: 'var(--sp-on-surface)' }}>
+              Identity Verified
+            </h2>
+            <p className="mt-2 text-sm" style={{ color: 'var(--sp-on-surface-variant)' }}>
+              Your identity has been verified. You have full access to all SigmaPay features.
+            </p>
+            <button onClick={goBack} className="btn-primary touch-feedback mt-6 w-full rounded-2xl py-3.5 text-sm font-semibold text-white">
+              Back to Profile
+            </button>
+          </motion.div>
+        </div>
+      </motion.div>
+    );
+  }
 
   return (
     <motion.div
@@ -1530,12 +1667,11 @@ export function KycScreen() {
       exit="exit"
     >
       {/* Header */}
-      <header className="shrink-0 glass px-4 pb-3 pt-3">
+      <header className="shrink-0 glass-strong px-4 pb-3 pt-3">
         <div className="flex items-center gap-3">
           <button
             onClick={handleBack}
-            className="flex h-10 w-10 items-center justify-center rounded-full touch-feedback"
-            style={{ background: 'var(--sp-surface-container)' }}
+            className="btn-ghost flex h-10 w-10 items-center justify-center rounded-full"
             aria-label="Go back"
           >
             <span className="ms" style={{ color: 'var(--sp-on-surface)' }}>arrow_back</span>
@@ -1543,6 +1679,9 @@ export function KycScreen() {
           <h1 className="flex-1 text-lg font-bold" style={{ color: 'var(--sp-on-surface)' }}>
             Identity Verification
           </h1>
+          <span className="text-xs font-semibold" style={{ color: 'var(--sp-on-surface-variant)' }}>
+            Step {step + 1}/{KYC_STEPS.length}
+          </span>
         </div>
       </header>
 
@@ -1553,8 +1692,24 @@ export function KycScreen() {
           animate="visible"
           className="flex flex-1 flex-col"
         >
+          {/* Progress Bar */}
+          <motion.div variants={fadeUpVariants} custom={0} className="mb-4">
+            <div className="h-2 w-full overflow-hidden rounded-full" style={{ background: 'var(--sp-surface-container)' }}>
+              <motion.div
+                className="h-full rounded-full"
+                style={{ background: 'linear-gradient(90deg, var(--sp-primary), var(--sp-tertiary))' }}
+                initial={{ width: 0 }}
+                animate={{ width: `${progressPercent}%` }}
+                transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+              />
+            </div>
+            <p className="mt-1.5 text-[10px] font-medium text-right" style={{ color: 'var(--sp-on-surface-variant)' }}>
+              {Math.round(progressPercent)}% complete
+            </p>
+          </motion.div>
+
           {/* Step Indicator */}
-          <motion.div variants={fadeUpVariants} custom={0} className="mb-6">
+          <motion.div variants={fadeUpVariants} custom={1} className="mb-6">
             <div className="flex items-center justify-between">
               {KYC_STEPS.map((s, i) => (
                 <div key={i} className="flex flex-1 flex-col items-center">
@@ -1569,13 +1724,7 @@ export function KycScreen() {
                       />
                     )}
                     <motion.div
-                      className={`relative z-10 flex h-10 w-10 items-center justify-center rounded-full text-sm font-bold shrink-0 ${
-                        i < step
-                          ? 'text-white'
-                          : i === step
-                            ? 'text-white'
-                            : ''
-                      }`}
+                      className="relative z-10 flex h-10 w-10 items-center justify-center rounded-full text-sm font-bold shrink-0"
                       style={{
                         backgroundColor:
                           i < step
@@ -1595,7 +1744,7 @@ export function KycScreen() {
                         <span className="ms" style={{ fontSize: 18 }}>{s.icon}</span>
                       )}
                     </motion.div>
-                    {i < 3 && (
+                    {i < KYC_STEPS.length - 1 && (
                       <div
                         className="h-0.5 flex-1 transition-colors duration-300"
                         style={{
@@ -1639,38 +1788,19 @@ export function KycScreen() {
                       Please fill in your personal details as they appear on your ID document.
                     </p>
                   </div>
-
                   <div className="space-y-3">
                     <div>
-                      <label className="mb-1 block text-xs font-semibold" style={{ color: 'var(--sp-on-surface-variant)' }}>
-                        Full Name
-                      </label>
-                      <input
-                        type="text"
-                        value={fullName}
-                        onChange={(e) => setFullName(e.target.value)}
-                        placeholder="Enter your full name"
-                        className="w-full rounded-xl px-4 py-3 text-sm outline-none transition-shadow focus:ring-2"
-                        style={{
-                          backgroundColor: 'var(--sp-surface-container-low)',
-                          color: 'var(--sp-on-surface)',
-                          ringColor: 'var(--sp-primary)',
-                        }}
-                      />
+                      <label className="mb-1 block text-xs font-semibold" style={{ color: 'var(--sp-on-surface-variant)' }}>Full Name</label>
+                      <input type="text" value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Enter your full name" className="input-premium w-full" />
                     </div>
-
                     <div>
-                      <label className="mb-1 block text-xs font-semibold" style={{ color: 'var(--sp-on-surface-variant)' }}>
-                        ID Type
-                      </label>
+                      <label className="mb-1 block text-xs font-semibold" style={{ color: 'var(--sp-on-surface-variant)' }}>ID Type</label>
                       <div className="flex gap-2">
                         {(['KTP', 'Passport'] as const).map((type) => (
                           <button
                             key={type}
                             onClick={() => setIdType(type)}
-                            className={`touch-feedback flex-1 rounded-xl py-3 text-sm font-semibold transition-all ${
-                              idType === type ? 'text-white shadow-sm' : ''
-                            }`}
+                            className={`touch-feedback flex-1 rounded-xl py-3 text-sm font-semibold transition-all ${idType === type ? 'text-white shadow-medium' : ''}`}
                             style={
                               idType === type
                                 ? { backgroundColor: 'var(--sp-primary)', color: 'var(--sp-on-primary)' }
@@ -1682,64 +1812,19 @@ export function KycScreen() {
                         ))}
                       </div>
                     </div>
-
                     <div>
-                      <label className="mb-1 block text-xs font-semibold" style={{ color: 'var(--sp-on-surface-variant)' }}>
-                        {idType} Number
-                      </label>
-                      <input
-                        type="text"
-                        value={idNumber}
-                        onChange={(e) => setIdNumber(e.target.value)}
-                        placeholder={`Enter your ${idType} number`}
-                        className="w-full rounded-xl px-4 py-3 text-sm outline-none transition-shadow focus:ring-2"
-                        style={{
-                          backgroundColor: 'var(--sp-surface-container-low)',
-                          color: 'var(--sp-on-surface)',
-                          ringColor: 'var(--sp-primary)',
-                        }}
-                      />
+                      <label className="mb-1 block text-xs font-semibold" style={{ color: 'var(--sp-on-surface-variant)' }}>{idType} Number</label>
+                      <input type="text" value={idNumber} onChange={(e) => setIdNumber(e.target.value)} placeholder={`Enter your ${idType} number`} className="input-premium w-full" />
                     </div>
-
                     <div>
-                      <label className="mb-1 block text-xs font-semibold" style={{ color: 'var(--sp-on-surface-variant)' }}>
-                        Date of Birth
-                      </label>
-                      <input
-                        type="date"
-                        value={dob}
-                        onChange={(e) => setDob(e.target.value)}
-                        className="w-full rounded-xl px-4 py-3 text-sm outline-none transition-shadow focus:ring-2"
-                        style={{
-                          backgroundColor: 'var(--sp-surface-container-low)',
-                          color: 'var(--sp-on-surface)',
-                          ringColor: 'var(--sp-primary)',
-                        }}
-                      />
-                    </div>
-
-                    <div>
-                      <label className="mb-1 block text-xs font-semibold" style={{ color: 'var(--sp-on-surface-variant)' }}>
-                        Address
-                      </label>
-                      <textarea
-                        value={address}
-                        onChange={(e) => setAddress(e.target.value)}
-                        placeholder="Enter your residential address"
-                        rows={3}
-                        className="w-full resize-none rounded-xl px-4 py-3 text-sm outline-none transition-shadow focus:ring-2"
-                        style={{
-                          backgroundColor: 'var(--sp-surface-container-low)',
-                          color: 'var(--sp-on-surface)',
-                          ringColor: 'var(--sp-primary)',
-                        }}
-                      />
+                      <label className="mb-1 block text-xs font-semibold" style={{ color: 'var(--sp-on-surface-variant)' }}>Date of Birth</label>
+                      <input type="date" value={dob} onChange={(e) => setDob(e.target.value)} className="input-premium w-full" />
                     </div>
                   </div>
                 </div>
               )}
 
-              {/* Step 1: ID Document Upload */}
+              {/* Step 1: ID Upload */}
               {step === 1 && (
                 <div className="space-y-4">
                   <div>
@@ -1747,313 +1832,191 @@ export function KycScreen() {
                       Upload ID Document
                     </h2>
                     <p className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>
-                      Take a clear photo of your {idType} or upload from gallery.
+                      Take a clear photo of your {idType || 'ID card'}. Make sure all text is readable.
                     </p>
                   </div>
-
-                  {!documentUploaded ? (
-                    <div className="space-y-4">
-                      <div
-                        className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed p-8"
-                        style={{ borderColor: 'var(--sp-outline-variant)', background: 'var(--sp-surface-container-low)' }}
-                      >
-                        <span className="ms mb-3" style={{ fontSize: 48, color: 'var(--sp-outline)' }}>
-                          badge
-                        </span>
-                        <p className="text-sm font-medium" style={{ color: 'var(--sp-on-surface)' }}>
-                          Document Preview
-                        </p>
-                        <p className="mt-1 text-xs text-center" style={{ color: 'var(--sp-on-surface-variant)' }}>
-                          Your uploaded document will appear here
-                        </p>
-                      </div>
-
-                      <div className="flex gap-3">
-                        <button
-                          onClick={() => {
-                            setDocumentUploaded(true);
-                            toast.success('Document uploaded successfully');
-                          }}
-                          className="touch-feedback flex flex-1 flex-col items-center gap-2 rounded-2xl p-4"
-                          style={{ backgroundColor: 'var(--sp-surface-container)' }}
-                        >
-                          <span className="ms ms-filled" style={{ fontSize: 28, color: 'var(--sp-primary)' }}>
-                            photo_camera
-                          </span>
-                          <span className="text-xs font-semibold" style={{ color: 'var(--sp-on-surface)' }}>
-                            Camera
-                          </span>
-                        </button>
-                        <button
-                          onClick={() => {
-                            setDocumentUploaded(true);
-                            toast.success('Document uploaded successfully');
-                          }}
-                          className="touch-feedback flex flex-1 flex-col items-center gap-2 rounded-2xl p-4"
-                          style={{ backgroundColor: 'var(--sp-surface-container)' }}
-                        >
-                          <span className="ms ms-filled" style={{ fontSize: 28, color: 'var(--sp-primary)' }}>
-                            photo_library
-                          </span>
-                          <span className="text-xs font-semibold" style={{ color: 'var(--sp-on-surface)' }}>
-                            Gallery
-                          </span>
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <motion.div
-                      initial={{ opacity: 0, scale: 0.95 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                    >
-                      <div
-                        className="flex flex-col items-center justify-center rounded-2xl p-6"
-                        style={{ backgroundColor: 'var(--sp-surface-container)' }}
-                      >
-                        <span className="ms ms-filled mb-3" style={{ fontSize: 48, color: 'var(--sp-secondary)' }}>
-                          check_circle
-                        </span>
-                        <p className="text-sm font-bold" style={{ color: 'var(--sp-on-surface)' }}>
+                  <button
+                    onClick={() => { setIdUploaded(true); toast.success('ID document uploaded'); }}
+                    className="touch-feedback hover-lift card-premium shadow-medium w-full rounded-2xl p-8 text-center"
+                  >
+                    {idUploaded ? (
+                      <>
+                        <span className="ms ms-filled" style={{ fontSize: 48, color: 'var(--sp-secondary)' }}>check_circle</span>
+                        <p className="mt-3 text-sm font-semibold" style={{ color: 'var(--sp-on-surface)' }}>
                           Document Uploaded
                         </p>
                         <p className="mt-1 text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>
-                          {idType} — {idNumber}
+                          Tap to re-upload
                         </p>
-                        <button
-                          onClick={() => setDocumentUploaded(false)}
-                          className="touch-feedback mt-3 text-xs font-semibold underline"
-                          style={{ color: 'var(--sp-primary)' }}
-                        >
-                          Re-upload
-                        </button>
-                      </div>
-                    </motion.div>
-                  )}
-
-                  <div className="glass-card rounded-2xl p-4">
-                    <p className="text-xs font-semibold mb-2" style={{ color: 'var(--sp-on-surface)' }}>
-                      📋 Tips for a clear photo:
-                    </p>
-                    <ul className="space-y-1.5 text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>
-                      <li className="flex items-start gap-2">
-                        <span className="mt-0.5 h-1 w-1 shrink-0 rounded-full bg-[var(--sp-on-surface-variant)]" />
-                        Ensure all text is clearly visible
-                      </li>
-                      <li className="flex items-start gap-2">
-                        <span className="mt-0.5 h-1 w-1 shrink-0 rounded-full bg-[var(--sp-on-surface-variant)]" />
-                        Avoid glare and shadows
-                      </li>
-                      <li className="flex items-start gap-2">
-                        <span className="mt-0.5 h-1 w-1 shrink-0 rounded-full bg-[var(--sp-on-surface-variant)]" />
-                        All four corners must be in frame
-                      </li>
-                    </ul>
-                  </div>
+                      </>
+                    ) : (
+                      <>
+                        <span className="ms" style={{ fontSize: 48, color: 'var(--sp-outline)' }}>add_a_photo</span>
+                        <p className="mt-3 text-sm font-semibold" style={{ color: 'var(--sp-on-surface)' }}>
+                          Tap to Upload
+                        </p>
+                        <p className="mt-1 text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>
+                          JPG, PNG up to 10MB
+                        </p>
+                      </>
+                    )}
+                  </button>
                 </div>
               )}
 
-              {/* Step 2: Selfie */}
+              {/* Step 2: Selfie Verification */}
               {step === 2 && (
                 <div className="space-y-4">
                   <div>
                     <h2 className="text-base font-bold mb-1" style={{ color: 'var(--sp-on-surface)' }}>
-                      Take a Selfie
+                      Selfie Verification
                     </h2>
                     <p className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>
-                      We need a selfie to verify your identity against your ID document.
+                      Take a selfie with your face clearly visible. Ensure good lighting.
                     </p>
                   </div>
-
-                  {!selfieTaken ? (
-                    <div className="space-y-4">
-                      <div
-                        className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed p-8"
-                        style={{ borderColor: 'var(--sp-outline-variant)', background: 'var(--sp-surface-container-low)' }}
-                      >
-                        {/* Face outline */}
-                        <div className="mb-4 flex h-32 w-32 items-center justify-center rounded-full border-2" style={{ borderColor: 'var(--sp-outline)' }}>
-                          <span className="ms" style={{ fontSize: 48, color: 'var(--sp-outline)' }}>
-                            face
-                          </span>
+                  <button
+                    onClick={() => { setSelfieTaken(true); toast.success('Selfie captured'); }}
+                    className="touch-feedback hover-lift card-premium shadow-medium w-full rounded-2xl p-8 text-center"
+                  >
+                    {selfieTaken ? (
+                      <>
+                        <div
+                          className="mx-auto mb-3 flex h-24 w-24 items-center justify-center rounded-full"
+                          style={{ background: 'linear-gradient(135deg, var(--sp-primary), var(--sp-tertiary))' }}
+                        >
+                          <span className="ms ms-filled text-white" style={{ fontSize: 40 }}>face</span>
                         </div>
-                        <p className="text-sm font-medium" style={{ color: 'var(--sp-on-surface)' }}>
-                          Position your face in the center
-                        </p>
-                      </div>
-
-                      <div className="glass-card rounded-2xl p-4">
-                        <p className="text-xs font-semibold mb-2" style={{ color: 'var(--sp-on-surface)' }}>
-                          📸 Selfie guidelines:
-                        </p>
-                        <ul className="space-y-1.5 text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>
-                          <li className="flex items-start gap-2">
-                            <span className="mt-0.5 h-1 w-1 shrink-0 rounded-full bg-[var(--sp-on-surface-variant)]" />
-                            Remove glasses, hats, and masks
-                          </li>
-                          <li className="flex items-start gap-2">
-                            <span className="mt-0.5 h-1 w-1 shrink-0 rounded-full bg-[var(--sp-on-surface-variant)]" />
-                            Ensure good, even lighting
-                          </li>
-                          <li className="flex items-start gap-2">
-                            <span className="mt-0.5 h-1 w-1 shrink-0 rounded-full bg-[var(--sp-on-surface-variant)]" />
-                            Look straight at the camera
-                          </li>
-                          <li className="flex items-start gap-2">
-                            <span className="mt-0.5 h-1 w-1 shrink-0 rounded-full bg-[var(--sp-on-surface-variant)]" />
-                            Keep a neutral expression
-                          </li>
-                        </ul>
-                      </div>
-
-                      <button
-                        onClick={() => {
-                          setSelfieTaken(true);
-                          toast.success('Selfie captured successfully');
-                        }}
-                        className="touch-feedback flex w-full items-center justify-center gap-2 rounded-2xl px-4 py-3.5 text-sm font-semibold text-white"
-                        style={{ backgroundColor: 'var(--sp-primary)' }}
-                      >
-                        <span className="ms ms-filled">photo_camera</span>
-                        Take Selfie
-                      </button>
-                    </div>
-                  ) : (
-                    <motion.div
-                      initial={{ opacity: 0, scale: 0.95 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      className="space-y-4"
-                    >
-                      <div
-                        className="flex flex-col items-center justify-center rounded-2xl p-6"
-                        style={{ backgroundColor: 'var(--sp-surface-container)' }}
-                      >
-                        <div className="mb-3 flex h-24 w-24 items-center justify-center rounded-full" style={{ background: 'var(--sp-surface-container-low)' }}>
-                          <span className="ms ms-filled" style={{ fontSize: 40, color: 'var(--sp-secondary)' }}>
-                            face
-                          </span>
-                        </div>
-                        <p className="text-sm font-bold" style={{ color: 'var(--sp-on-surface)' }}>
+                        <p className="text-sm font-semibold" style={{ color: 'var(--sp-on-surface)' }}>
                           Selfie Captured
                         </p>
-                        <button
-                          onClick={() => setSelfieTaken(false)}
-                          className="touch-feedback mt-3 text-xs font-semibold underline"
-                          style={{ color: 'var(--sp-primary)' }}
+                        <p className="mt-1 text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>
+                          Tap to retake
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <div
+                          className="mx-auto mb-3 flex h-24 w-24 items-center justify-center rounded-full"
+                          style={{ background: 'var(--sp-surface-container)' }}
                         >
-                          Retake
-                        </button>
-                      </div>
-                    </motion.div>
-                  )}
+                          <span className="ms" style={{ fontSize: 40, color: 'var(--sp-outline)' }}>photo_camera</span>
+                        </div>
+                        <p className="text-sm font-semibold" style={{ color: 'var(--sp-on-surface)' }}>
+                          Take Selfie
+                        </p>
+                        <p className="mt-1 text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>
+                          Center your face in the frame
+                        </p>
+                      </>
+                    )}
+                  </button>
                 </div>
               )}
 
-              {/* Step 3: Verification Status */}
+              {/* Step 3: Address Proof */}
               {step === 3 && (
-                <div className="flex flex-1 flex-col items-center justify-center space-y-4 py-8">
-                  <motion.div
-                    initial={{ scale: 0 }}
-                    animate={{ scale: 1 }}
-                    transition={{ type: 'spring', stiffness: 200, damping: 15, delay: 0.2 }}
+                <div className="space-y-4">
+                  <div>
+                    <h2 className="text-base font-bold mb-1" style={{ color: 'var(--sp-on-surface)' }}>
+                      Address Proof
+                    </h2>
+                    <p className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>
+                      Enter your residential address and upload a proof of address document (utility bill, bank statement, etc.).
+                    </p>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold" style={{ color: 'var(--sp-on-surface-variant)' }}>Residential Address</label>
+                    <textarea
+                      value={address}
+                      onChange={(e) => setAddress(e.target.value)}
+                      placeholder="Enter your full residential address"
+                      rows={3}
+                      className="input-premium w-full resize-none"
+                    />
+                  </div>
+                  <button
+                    onClick={() => { setAddressUploaded(true); toast.success('Address proof uploaded'); }}
+                    className="touch-feedback hover-lift card-premium shadow-medium w-full rounded-2xl p-6 text-center"
                   >
-                    <div
-                      className="flex h-28 w-28 items-center justify-center rounded-full"
-                      style={{ background: 'linear-gradient(135deg, var(--sp-primary), var(--sp-primary-container))' }}
-                    >
-                      <span className="ms ms-filled text-white" style={{ fontSize: 56 }}>
-                        hourglass_top
+                    {addressUploaded ? (
+                      <>
+                        <span className="ms ms-filled" style={{ fontSize: 40, color: 'var(--sp-secondary)' }}>check_circle</span>
+                        <p className="mt-2 text-sm font-semibold" style={{ color: 'var(--sp-on-surface)' }}>
+                          Proof Uploaded
+                        </p>
+                        <p className="mt-1 text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>Tap to re-upload</p>
+                      </>
+                    ) : (
+                      <>
+                        <span className="ms" style={{ fontSize: 40, color: 'var(--sp-outline)' }}>upload_file</span>
+                        <p className="mt-2 text-sm font-semibold" style={{ color: 'var(--sp-on-surface)' }}>
+                          Upload Address Proof
+                        </p>
+                        <p className="mt-1 text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>
+                          Utility bill, bank statement, or government letter
+                        </p>
+                      </>
+                    )}
+                  </button>
+
+                  {/* Summary */}
+                  <div className="card-premium shadow-medium rounded-2xl p-4 space-y-2">
+                    <p className="text-xs font-semibold" style={{ color: 'var(--sp-on-surface)' }}>Submission Summary</p>
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>Name</span>
+                      <span className="text-xs font-semibold" style={{ color: 'var(--sp-on-surface)' }}>{fullName}</span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>{idType} Number</span>
+                      <span className="text-xs font-semibold" style={{ color: 'var(--sp-on-surface)' }}>{idNumber}</span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>ID Document</span>
+                      <span className="text-xs font-semibold" style={{ color: idUploaded ? 'var(--sp-secondary)' : 'var(--sp-error)' }}>
+                        {idUploaded ? '✓ Uploaded' : 'Missing'}
                       </span>
                     </div>
-                  </motion.div>
-
-                  <motion.div
-                    initial={{ opacity: 0, y: 20 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: 0.4 }}
-                    className="text-center"
-                  >
-                    <h2 className="text-xl font-bold" style={{ color: 'var(--sp-on-surface)' }}>
-                      Under Review
-                    </h2>
-                    <p className="mt-2 max-w-xs text-sm leading-relaxed" style={{ color: 'var(--sp-on-surface-variant)' }}>
-                      Your identity documents have been submitted and are currently being reviewed. This usually takes 1-2 business days.
-                    </p>
-                  </motion.div>
-
-                  <motion.div
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    transition={{ delay: 0.6 }}
-                    className="glass-card w-full rounded-2xl p-4"
-                  >
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>Full Name</span>
-                        <span className="text-xs font-semibold" style={{ color: 'var(--sp-on-surface)' }}>{fullName}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>ID Type</span>
-                        <span className="text-xs font-semibold" style={{ color: 'var(--sp-on-surface)' }}>{idType}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>ID Number</span>
-                        <span className="text-xs font-semibold" style={{ color: 'var(--sp-on-surface)' }}>{idNumber}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>Status</span>
-                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
-                          <span className="ms" style={{ fontSize: 12 }}>schedule</span>
-                          Pending
-                        </span>
-                      </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>Selfie</span>
+                      <span className="text-xs font-semibold" style={{ color: selfieTaken ? 'var(--sp-secondary)' : 'var(--sp-error)' }}>
+                        {selfieTaken ? '✓ Captured' : 'Missing'}
+                      </span>
                     </div>
-                  </motion.div>
-
-                  <motion.div
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    transition={{ delay: 0.8 }}
-                    className="w-full"
-                  >
-                    <button
-                      onClick={goBack}
-                      className="touch-feedback w-full rounded-2xl px-4 py-3.5 text-sm font-semibold"
-                      style={{ backgroundColor: 'var(--sp-surface-container)', color: 'var(--sp-on-surface)' }}
-                    >
-                      Done
-                    </button>
-                  </motion.div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>Address Proof</span>
+                      <span className="text-xs font-semibold" style={{ color: addressUploaded ? 'var(--sp-secondary)' : 'var(--sp-error)' }}>
+                        {addressUploaded ? '✓ Uploaded' : 'Missing'}
+                      </span>
+                    </div>
+                  </div>
                 </div>
               )}
             </motion.div>
           </AnimatePresence>
 
-          {/* Navigation Buttons (hidden on step 3) */}
-          {step < 3 && (
-            <motion.div
-              variants={fadeUpVariants}
-              custom={10}
-              className="mt-auto flex gap-3 pt-6"
-            >
-              {step > 0 && (
-                <button
-                  onClick={() => setStep(step - 1)}
-                  className="touch-feedback flex-1 rounded-2xl px-4 py-3.5 text-sm font-semibold"
-                  style={{ backgroundColor: 'var(--sp-surface-container)', color: 'var(--sp-on-surface)' }}
-                >
-                  Back
-                </button>
-              )}
+          {/* Navigation Buttons */}
+          <motion.div
+            variants={fadeUpVariants}
+            custom={10}
+            className="mt-auto flex gap-3 pt-6"
+          >
+            {step > 0 && (
               <button
-                onClick={handleNext}
-                disabled={!isStepValid}
-                className="touch-feedback flex-1 rounded-2xl px-4 py-3.5 text-sm font-semibold text-white transition-opacity disabled:opacity-40"
-                style={{ backgroundColor: 'var(--sp-primary)' }}
+                onClick={() => setStep(step - 1)}
+                className="btn-secondary touch-feedback flex-1 rounded-2xl px-4 py-3.5 text-sm font-semibold"
               >
-                {step === 2 ? 'Submit' : 'Next'}
+                Back
               </button>
-            </motion.div>
-          )}
+            )}
+            <button
+              onClick={handleNext}
+              disabled={!isStepValid || isSubmitting}
+              className="btn-primary touch-feedback flex-1 rounded-2xl px-4 py-3.5 text-sm font-semibold text-white transition-opacity disabled:opacity-40"
+            >
+              {isSubmitting ? 'Submitting...' : step === KYC_STEPS.length - 1 ? 'Submit Verification' : 'Next'}
+            </button>
+          </motion.div>
         </motion.div>
       </div>
     </motion.div>
@@ -2064,7 +2027,8 @@ export function KycScreen() {
 // 7. PRIVACY POLICY SCREEN
 // ═══════════════════════════════════════════════════════════════════
 
-function LegalContentWrapper({ title, children }: { title: string; children: React.ReactNode }) {
+function LegalContentWrapper({ title, lastUpdated, children }: { title: string; lastUpdated: string; children: React.ReactNode }) {
+  const goBack = useAppStore((s) => s.goBack);
   return (
     <motion.div
       className="no-scrollbar flex min-h-dvh flex-col bg-[var(--sp-surface)]"
@@ -2073,7 +2037,7 @@ function LegalContentWrapper({ title, children }: { title: string; children: Rea
       animate="animate"
       exit="exit"
     >
-      <ScreenHeader title={title} onBack={useAppStore((s) => s.goBack)} />
+      <ScreenHeader title={title} onBack={goBack} />
       <div className="custom-scrollbar mx-auto max-w-lg flex-1 overflow-y-auto px-4 pb-8 pt-4">
         <motion.div
           variants={staggerContainer}
@@ -2087,7 +2051,7 @@ function LegalContentWrapper({ title, children }: { title: string; children: Rea
             <span className="text-sm font-bold" style={{ color: 'var(--sp-primary)' }}>SigmaPay</span>
           </motion.div>
           <motion.p variants={fadeUpVariants} custom={1} className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>
-            Last updated: January 15, 2025
+            Last updated: {lastUpdated}
           </motion.p>
           {children}
         </motion.div>
@@ -2101,47 +2065,62 @@ export function PrivacyPolicyScreen() {
     {
       title: '1. Information We Collect',
       content:
-        'We collect information you provide directly, including your name, email address, phone number, date of birth, government-issued ID information, and financial account details when you create an account or use our services. We also collect usage data, device information, and location data when you use the SigmaPay app.',
+        'We collect information you provide directly when you create or use your SigmaPay account. This includes your full name, email address, phone number, date of birth, government-issued identification number (for KYC verification), residential address, and financial account details. We also automatically collect usage data including transaction history, device information (model, operating system, unique device identifiers), IP address, location data (with your consent), and app interaction patterns such as pages visited and features used.',
     },
     {
       title: '2. How We Use Your Information',
       content:
-        'Your information is used to provide and improve our financial services, process transactions, verify your identity (KYC), prevent fraud, comply with legal requirements, communicate with you about your account, and personalize your experience within the app.',
+        'Your information is used to provide, maintain, and improve our financial services including processing payments, transfers, and investments. We use your data for identity verification (KYC/AML compliance), fraud prevention and detection, risk assessment, communicating with you about your account, transactions, and promotions, personalizing your app experience, analyzing usage patterns to improve our services, and complying with applicable laws and regulatory requirements in all jurisdictions where we operate.',
     },
     {
-      title: '3. Data Sharing',
+      title: '3. Data Sharing and Third Parties',
       content:
-        'We do not sell your personal information. We may share data with financial partners, payment processors, and regulatory authorities as required by law. All third-party partners are bound by strict data protection agreements.',
+        'SigmaPay does not sell, rent, or trade your personal information to third parties for marketing purposes. We may share your data with: (a) financial partners and payment processors necessary to facilitate transactions; (b) identity verification service providers for KYC compliance; (c) regulatory authorities, law enforcement, or government agencies when required by law or to protect our rights; (d) analytics providers who help us understand app usage (aggregated, anonymized data only). All third-party partners are bound by strict data protection agreements and are prohibited from using your data for purposes beyond what is necessary.',
     },
     {
       title: '4. Data Security',
       content:
-        'We implement industry-standard security measures including end-to-end encryption, two-factor authentication, secure socket layer (SSL) technology, and regular security audits to protect your personal and financial data.',
+        'We implement industry-leading security measures to protect your personal and financial data. These include end-to-end encryption for all data in transit using TLS 1.3, AES-256 encryption for data at rest, two-factor authentication (2FA) and biometric login options, secure enclave storage for sensitive credentials, regular penetration testing and security audits by independent third parties, real-time fraud monitoring and anomaly detection systems, and employee access controls with principle of least privilege. Despite our best efforts, no method of electronic transmission or storage is 100% secure.',
     },
     {
       title: '5. Data Retention',
       content:
-        'We retain your personal data for as long as your account is active or as needed to provide services. Financial transaction records are retained for a minimum of 5 years as required by financial regulations. You may request deletion of non-essential data.',
+        'We retain your personal data for as long as your account is active or as needed to provide our services. Financial transaction records are retained for a minimum of 5 years as required by Indonesian financial regulations (OJK and Bank Indonesia guidelines). You may request deletion of non-essential personal data by contacting us. Upon account closure, we will delete your data within 90 days, except where retention is required by law. Anonymous, aggregated analytics data may be retained indefinitely.',
     },
     {
       title: '6. Your Rights',
       content:
-        'You have the right to access, correct, or delete your personal information. You can manage your data preferences in Settings. To exercise any of these rights, contact us at privacy@sigmapay.com.',
+        'Under applicable data protection laws, you have the right to: access and receive a copy of your personal data; correct inaccurate or incomplete data; request deletion of your personal data (subject to legal retention requirements); restrict or object to certain processing activities; data portability (receive your data in a structured, machine-readable format); withdraw consent at any time where processing is based on consent. To exercise any of these rights, contact our Data Protection Officer at privacy@sigmapay.com or through the in-app Settings menu.',
     },
     {
-      title: '7. Cookies & Tracking',
+      title: '7. Cookies and Tracking Technologies',
       content:
-        'We use essential cookies for app functionality and analytics cookies to understand usage patterns. You can disable non-essential cookies in your device settings. We do not use third-party advertising cookies.',
+        'We use essential cookies and similar technologies for app functionality, authentication, and security. We also use analytics cookies to understand how users interact with our app, which helps us improve the user experience. We do not use third-party advertising cookies or cross-site tracking. You can manage your tracking preferences in your device settings. Disabling essential cookies may affect the functionality of the SigmaPay app.',
     },
     {
-      title: '8. Contact Us',
+      title: '8. Children\'s Privacy',
       content:
-        'If you have questions about this Privacy Policy, contact our Data Protection Officer at privacy@sigmapay.com or write to: SigmaPay Privacy Team, Jl. Sudirman No. 123, Jakarta 12190, Indonesia.',
+        'SigmaPay is not intended for use by individuals under the age of 18. We do not knowingly collect personal information from children. If we discover that a child under 18 has provided us with personal data, we will take steps to delete such information promptly. If you are a parent or guardian and believe your child has provided us with personal information, please contact us immediately.',
+    },
+    {
+      title: '9. International Data Transfers',
+      content:
+        'Your data is primarily stored on secure servers located in Indonesia. In the course of providing our services, your data may be transferred to and processed in other countries with adequate data protection laws. We ensure appropriate safeguards are in place for such transfers, including standard contractual clauses approved by relevant data protection authorities.',
+    },
+    {
+      title: '10. Changes to This Policy',
+      content:
+        'We may update this Privacy Policy from time to time. Material changes will be communicated via in-app notification at least 30 days before taking effect. We encourage you to review this policy periodically. Your continued use of SigmaPay after any changes constitutes your acceptance of the updated policy.',
+    },
+    {
+      title: '11. Contact Us',
+      content:
+        'If you have any questions, concerns, or requests regarding this Privacy Policy or our data practices, please contact: Data Protection Officer, SigmaPay Privacy Team, Jl. Jend. Sudirman No. 123, Lantai 15, Jakarta Selatan 12190, Indonesia. Email: privacy@sigmapay.com. Phone: +62 21 5555 0123. We will respond to your inquiry within 30 business days.',
     },
   ];
 
   return (
-    <LegalContentWrapper title="Privacy Policy">
+    <LegalContentWrapper title="Privacy Policy" lastUpdated="January 15, 2025">
       {sections.map((section, i) => (
         <motion.div key={i} variants={fadeUpVariants} custom={i + 2}>
           <h2 className="mb-2 text-sm font-bold" style={{ color: 'var(--sp-on-surface)' }}>
@@ -2165,52 +2144,67 @@ export function TermsOfServiceScreen() {
     {
       title: '1. Acceptance of Terms',
       content:
-        'By downloading, installing, or using SigmaPay, you agree to be bound by these Terms of Service. If you do not agree with any part of these terms, you must not use the app. These terms constitute a legally binding agreement between you and SigmaPay.',
+        'By downloading, installing, registering for, or using SigmaPay ("the Service"), you agree to be bound by these Terms of Service ("Terms"), along with our Privacy Policy, which is incorporated herein by reference. If you do not agree to be bound by these Terms in their entirety, you must not access or use the Service. These Terms constitute a legally binding agreement between you ("User") and SigmaPay Pte. Ltd. ("SigmaPay," "we," "us," or "our").',
     },
     {
-      title: '2. Account Registration',
+      title: '2. Eligibility and Account Registration',
       content:
-        'You must be at least 18 years old to create an account. You are responsible for providing accurate and complete information during registration. You must keep your account credentials secure and are liable for all activities under your account.',
+        'You must be at least 18 years of age and a resident of a jurisdiction where SigmaPay services are legally available to create an account. You are responsible for providing accurate, current, and complete information during registration and for keeping your account credentials (email, password, PIN) confidential. You must notify us immediately of any unauthorized use of your account. SigmaPay reserves the right to suspend or terminate accounts that provide false information or violate these Terms.',
     },
     {
       title: '3. Financial Services',
       content:
-        'SigmaPay provides digital wallet, money transfer, bill payment, and investment services. All financial services are subject to applicable financial regulations. Transaction limits may apply based on your verification level. SigmaPay is not a bank and does not provide banking services.',
+        'SigmaPay provides digital wallet services, peer-to-peer money transfers, bill payments, QRIS payments, top-up services, withdrawal services, and investment facilitation. All financial services are subject to applicable regulations of OJK (Otoritas Jasa Keuangan) and Bank Indonesia. Transaction limits may apply based on your KYC verification level: unverified users may have limited functionality. SigmaPay is a licensed e-money issuer and payment service provider, not a bank. Funds held in your SigmaPay wallet are not bank deposits and are not covered by deposit insurance schemes.',
     },
     {
-      title: '4. Transaction Disputes',
+      title: '4. Transaction Processing',
       content:
-        'You must report unauthorized transactions within 30 days of the transaction date. SigmaPay will investigate disputes promptly and provide a resolution within 45 business days. Fraudulent claims may result in account suspension.',
+        'All transactions are processed in real-time when possible. SigmaPay is not responsible for delays caused by third-party financial institutions, network issues, or regulatory holds. Transaction confirmations are final once processed. You must report unauthorized or erroneous transactions within 30 days of the transaction date. SigmaPay will investigate disputes and provide a resolution within 45 business days. Fraudulent claims may result in account suspension and legal action.',
     },
     {
-      title: '5. Fees & Charges',
+      title: '5. Fees and Charges',
       content:
-        'SigmaPay reserves the right to charge fees for certain services. All fees will be clearly displayed before you confirm a transaction. We may update our fee structure with 30 days prior notice. Promotional fee waivers are temporary and subject to terms.',
+        'SigmaPay reserves the right to charge fees for certain services including but not limited to: bank transfers to external accounts, international transfers, withdrawals to bank accounts, premium features, and expedited processing. All applicable fees will be clearly displayed before you confirm any transaction. We may update our fee structure with at least 30 days prior written notice via in-app notification and email. Promotional fee waivers and discounts are temporary and subject to their own terms and conditions.',
     },
     {
       title: '6. Prohibited Activities',
       content:
-        'You may not use SigmaPay for illegal activities, money laundering, terrorism financing, fraud, or any unauthorized purpose. Violation of these restrictions will result in immediate account termination and may be reported to law enforcement.',
+        'You may not use SigmaPay for: illegal activities of any kind; money laundering, terrorism financing, or other financial crimes; fraud, forgery, or identity theft; unauthorized access to other users\' accounts; gambling or betting; purchase of prohibited goods or services; creating multiple accounts to abuse promotions; reverse engineering, decompiling, or disassembling the app; or any purpose that violates applicable laws. Violation of these restrictions will result in immediate account termination, forfeiture of funds pending investigation, and reporting to relevant law enforcement authorities.',
     },
     {
       title: '7. Limitation of Liability',
       content:
-        'SigmaPay shall not be liable for indirect, incidental, or consequential damages arising from the use of our services. Our total liability shall not exceed the fees paid by you in the 12 months preceding the claim. This limitation applies to the fullest extent permitted by law.',
+        'To the maximum extent permitted by applicable law, SigmaPay shall not be liable for any indirect, incidental, special, consequential, or punitive damages, including but not limited to loss of profits, data, or business opportunities, arising from or related to your use of the Service. Our total aggregate liability for any claims arising from these Terms shall not exceed the total fees paid by you to SigmaPay in the 12 months preceding the event giving rise to the claim. This limitation applies regardless of the legal theory on which the claim is based.',
     },
     {
-      title: '8. Modifications',
+      title: '8. Indemnification',
       content:
-        'We reserve the right to modify these Terms of Service at any time. Material changes will be communicated via in-app notification at least 14 days before taking effect. Continued use after modifications constitutes acceptance of the updated terms.',
+        'You agree to indemnify, defend, and hold harmless SigmaPay, its affiliates, officers, directors, employees, agents, and licensors from and against any and all claims, damages, losses, liabilities, costs, and expenses (including reasonable attorneys\' fees) arising from or related to your use of the Service, your violation of these Terms, or your violation of any rights of a third party.',
     },
     {
-      title: '9. Governing Law',
+      title: '9. Modifications to Terms',
       content:
-        'These Terms of Service are governed by the laws of the Republic of Indonesia. Any disputes shall be resolved through arbitration in Jakarta, Indonesia. You consent to the exclusive jurisdiction of Indonesian courts for any legal proceedings.',
+        'SigmaPay reserves the right to modify or update these Terms of Service at any time. Material changes will be communicated via in-app notification and email at least 14 days before the updated terms take effect. Your continued use of SigmaPay after the effective date of any modifications constitutes your acceptance of the updated Terms. If you do not agree with the modified Terms, you must stop using the Service and close your account.',
+    },
+    {
+      title: '10. Dispute Resolution and Governing Law',
+      content:
+        'These Terms of Service are governed by and construed in accordance with the laws of the Republic of Indonesia, without regard to its conflict of law provisions. Any disputes arising from or related to these Terms shall first be attempted to be resolved through good-faith negotiation. If negotiation fails, disputes shall be resolved through binding arbitration administered by BANI (Badan Arbitrase Nasional Indonesia) in Jakarta. You irrevocably consent to the exclusive jurisdiction of the courts of Jakarta, Indonesia for any matters not subject to arbitration.',
+    },
+    {
+      title: '11. Termination',
+      content:
+        'You may close your account at any time through the app or by contacting customer support. SigmaPay may suspend or terminate your account immediately, without prior notice, for violation of these Terms, suspected fraudulent activity, legal or regulatory requirements, or extended inactivity (12 months or more). Upon termination, any remaining balance will be refunded to your registered bank account within 14 business days, subject to applicable laws and any outstanding obligations.',
+    },
+    {
+      title: '12. Contact Information',
+      content:
+        'For questions about these Terms of Service, please contact: Legal Department, SigmaPay Pte. Ltd., Jl. Jend. Sudirman No. 123, Lantai 15, Jakarta Selatan 12190, Indonesia. Email: legal@sigmapay.com. Phone: +62 21 5555 0123. Business hours: Monday to Friday, 09:00 - 17:00 WIB (Western Indonesian Time).',
     },
   ];
 
   return (
-    <LegalContentWrapper title="Terms of Service">
+    <LegalContentWrapper title="Terms of Service" lastUpdated="February 1, 2025">
       {sections.map((section, i) => (
         <motion.div key={i} variants={fadeUpVariants} custom={i + 2}>
           <h2 className="mb-2 text-sm font-bold" style={{ color: 'var(--sp-on-surface)' }}>
@@ -2222,251 +2216,5 @@ export function TermsOfServiceScreen() {
         </motion.div>
       ))}
     </LegalContentWrapper>
-  );
-}
-
-// ═══════════════════════════════════════════════════════════════════
-// 9. AUTHENTICATOR SETUP SCREEN
-// ═══════════════════════════════════════════════════════════════════
-
-export function AuthenticatorSetupScreen() {
-  const goBack = useAppStore((s) => s.goBack);
-  const [otpValues, setOtpValues] = useState<string[]>(Array(6).fill(''));
-  const [isVerified, setIsVerified] = useState(false);
-
-  const secretCode = 'SIGMA J4K7 M9P2 Q5R8 W1T3 Y6U0';
-
-  const handleOtpChange = (index: number, value: string) => {
-    if (value.length > 1) {
-      // Handle paste
-      const digits = value.replace(/\D/g, '').slice(0, 6).split('');
-      const newValues = [...Array(6).fill('')];
-      digits.forEach((d, i) => {
-        if (index + i < 6) newValues[index + i] = d;
-      });
-      setOtpValues(newValues);
-      return;
-    }
-    if (!/^\d*$/.test(value)) return;
-    const newValues = [...otpValues];
-    newValues[index] = value;
-    setOtpValues(newValues);
-
-    // Auto-focus next
-    if (value && index < 5) {
-      const next = document.getElementById(`otp-${index + 1}`);
-      next?.focus();
-    }
-  };
-
-  const handleOtpKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Backspace' && !otpValues[index] && index > 0) {
-      const prev = document.getElementById(`otp-${index - 1}`);
-      prev?.focus();
-    }
-  };
-
-  const handleVerify = () => {
-    const code = otpValues.join('');
-    if (code.length === 6) {
-      setIsVerified(true);
-      toast.success('Authenticator enabled successfully!');
-    } else {
-      toast.error('Please enter the 6-digit code');
-    }
-  };
-
-  const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
-
-  return (
-    <motion.div
-      className="no-scrollbar flex min-h-dvh flex-col bg-[var(--sp-surface)]"
-      variants={pageVariants}
-      initial="initial"
-      animate="animate"
-      exit="exit"
-    >
-      <ScreenHeader title="Authenticator Setup" onBack={goBack} />
-
-      <div className="custom-scrollbar mx-auto max-w-lg flex-1 overflow-y-auto px-4 pb-8 pt-4">
-        <motion.div
-          variants={staggerContainer}
-          initial="hidden"
-          animate="visible"
-          className="space-y-6"
-        >
-          {!isVerified ? (
-            <>
-              {/* QR Code Area */}
-              <motion.div variants={fadeUpVariants} custom={0}>
-                <div className="glass-card premium-shadow rounded-2xl p-6 text-center">
-                  <p className="mb-4 text-sm font-semibold" style={{ color: 'var(--sp-on-surface)' }}>
-                    Scan QR Code
-                  </p>
-                  <div
-                    className="mx-auto mb-4 flex h-48 w-48 items-center justify-center rounded-2xl"
-                    style={{ background: 'var(--sp-surface-container-low)' }}
-                  >
-                    {/* QR Code placeholder */}
-                    <div className="relative h-40 w-40">
-                      {/* Grid pattern to simulate QR */}
-                      <div className="absolute inset-0 grid grid-cols-8 grid-rows-8 gap-0.5">
-                        {Array.from({ length: 64 }).map((_, i) => {
-                          const row = Math.floor(i / 8);
-                          const col = i % 8;
-                          const isCorner =
-                            (row < 3 && col < 3) ||
-                            (row < 3 && col > 4) ||
-                            (row > 4 && col < 3);
-                          const isFilled = isCorner || Math.random() > 0.45;
-                          return (
-                            <div
-                              key={i}
-                              className="rounded-sm"
-                              style={{
-                                backgroundColor: isFilled
-                                  ? 'var(--sp-on-surface)'
-                                  : 'transparent',
-                              }}
-                            />
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </div>
-                  <p className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>
-                    Open your authenticator app (Google Authenticator or Authy) and scan this QR code.
-                  </p>
-                </div>
-              </motion.div>
-
-              {/* Manual Entry */}
-              <motion.div variants={fadeUpVariants} custom={1}>
-                <div className="glass-card rounded-2xl p-4">
-                  <p className="mb-2 text-xs font-semibold" style={{ color: 'var(--sp-on-surface)' }}>
-                    Can&apos;t scan? Enter this code manually:
-                  </p>
-                  <div
-                    className="flex items-center gap-2 rounded-xl p-3"
-                    style={{ background: 'var(--sp-surface-container-low)' }}
-                  >
-                    <code
-                      className="flex-1 text-center text-sm font-mono font-bold tracking-wider"
-                      style={{ color: 'var(--sp-on-surface)' }}
-                    >
-                      {secretCode}
-                    </code>
-                    <button
-                      onClick={() => {
-                        navigator.clipboard?.writeText(secretCode);
-                        toast.success('Code copied to clipboard');
-                      }}
-                      className="touch-feedback flex h-8 w-8 items-center justify-center rounded-lg"
-                      style={{ background: 'var(--sp-surface-container)' }}
-                      aria-label="Copy code"
-                    >
-                      <span className="ms" style={{ fontSize: 16, color: 'var(--sp-primary)' }}>content_copy</span>
-                    </button>
-                  </div>
-                </div>
-              </motion.div>
-
-              {/* Verification Input */}
-              <motion.div variants={fadeUpVariants} custom={2}>
-                <div className="glass-card rounded-2xl p-6 text-center">
-                  <p className="mb-1 text-sm font-semibold" style={{ color: 'var(--sp-on-surface)' }}>
-                    Enter Verification Code
-                  </p>
-                  <p className="mb-4 text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>
-                    Enter the 6-digit code from your authenticator app
-                  </p>
-
-                  <div className="flex justify-center gap-2 mb-6">
-                    {otpValues.map((val, i) => (
-                      <input
-                        key={i}
-                        id={`otp-${i}`}
-                        ref={(el) => { inputRefs.current[i] = el; }}
-                        type="text"
-                        inputMode="numeric"
-                        maxLength={1}
-                        value={val}
-                        onChange={(e) => handleOtpChange(i, e.target.value)}
-                        onKeyDown={(e) => handleOtpKeyDown(i, e)}
-                        className="h-12 w-11 rounded-xl text-center text-lg font-bold outline-none transition-shadow focus:ring-2"
-                        style={{
-                          backgroundColor: 'var(--sp-surface-container-low)',
-                          color: 'var(--sp-on-surface)',
-                          ringColor: 'var(--sp-primary)',
-                        }}
-                      />
-                    ))}
-                  </div>
-
-                  <button
-                    onClick={handleVerify}
-                    className="touch-feedback w-full rounded-2xl px-4 py-3.5 text-sm font-semibold text-white"
-                    style={{ backgroundColor: 'var(--sp-primary)' }}
-                  >
-                    Verify & Enable
-                  </button>
-                </div>
-              </motion.div>
-            </>
-          ) : (
-            /* Success State */
-            <motion.div
-              initial={{ scale: 0.9, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              className="flex flex-1 flex-col items-center justify-center py-12"
-            >
-              <motion.div
-                initial={{ scale: 0 }}
-                animate={{ scale: 1 }}
-                transition={{ type: 'spring', stiffness: 200, damping: 15, delay: 0.2 }}
-                className="mb-4 flex h-24 w-24 items-center justify-center rounded-full"
-                style={{ background: 'linear-gradient(135deg, var(--sp-secondary), var(--sp-secondary-container))' }}
-              >
-                <span className="ms ms-filled text-white" style={{ fontSize: 48 }}>
-                  check_circle
-                </span>
-              </motion.div>
-              <motion.h2
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.4 }}
-                className="text-xl font-bold"
-                style={{ color: 'var(--sp-on-surface)' }}
-              >
-                Authenticator Enabled!
-              </motion.h2>
-              <motion.p
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.5 }}
-                className="mt-2 max-w-xs text-center text-sm leading-relaxed"
-                style={{ color: 'var(--sp-on-surface-variant)' }}
-              >
-                Your account is now protected with two-factor authentication using your authenticator app.
-              </motion.p>
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                transition={{ delay: 0.7 }}
-                className="mt-8 w-full max-w-xs"
-              >
-                <button
-                  onClick={goBack}
-                  className="touch-feedback w-full rounded-2xl px-4 py-3.5 text-sm font-semibold"
-                  style={{ backgroundColor: 'var(--sp-surface-container)', color: 'var(--sp-on-surface)' }}
-                >
-                  Back to Security
-                </button>
-              </motion.div>
-            </motion.div>
-          )}
-        </motion.div>
-      </div>
-    </motion.div>
   );
 }

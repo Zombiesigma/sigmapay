@@ -1,0 +1,1415 @@
+     1→     1→'use client';
+     2→     2→
+     3→     3→import { useState, useMemo, useCallback, useRef, useEffect } from 'react';
+     4→     4→import { motion, AnimatePresence } from 'framer-motion';
+     5→     5→import { useAppStore } from '@/store/useAppStore';
+     6→     6→import {
+     7→     7→  createSplitBill,
+     8→     8→  createTransaction,
+     9→     9→  searchUsers,
+    10→    10→  formatCurrency,
+    11→    11→  generateRefId,
+    12→    12→} from '@/services/firebase';
+    13→    13→import type { UserProfile, SplitBill, SplitParticipant, Transaction } from '@/types';
+    14→    14→import {
+    15→    15→  AreaChart,
+    16→    16→  Area,
+    17→    17→  XAxis,
+    18→    18→  YAxis,
+    19→    19→  CartesianGrid,
+    20→    20→  Tooltip,
+    21→    21→  ResponsiveContainer,
+    22→    22→  PieChart,
+    23→    23→  Pie,
+    24→    24→  Cell,
+    25→    25→  BarChart,
+    26→    26→  Bar,
+    27→    27→  Legend,
+    28→    28→} from 'recharts';
+    29→    29→
+    30→    30→// ─── Animation Variants ──────────────────────────────────────────────
+    31→    31→
+    32→    32→const fadeInUp = {
+    33→    33→  hidden: { opacity: 0, y: 20 },
+    34→    34→  visible: (i: number) => ({
+    35→    35→    opacity: 1,
+    36→    36→    y: 0,
+    37→    37→    transition: { delay: i * 0.06, duration: 0.45, ease: [0.16, 1, 0.3, 1] },
+    38→    38→  }),
+    39→    39→};
+    40→    40→
+    41→    41→const staggerContainer = {
+    42→    42→  hidden: {},
+    43→    43→  visible: { transition: { staggerChildren: 0.06 } },
+    44→    44→};
+    45→    45→
+    46→    46→const scaleIn = {
+    47→    47→  hidden: { opacity: 0, scale: 0.9 },
+    48→    48→  visible: { opacity: 1, scale: 1, transition: { duration: 0.35, ease: [0.16, 1, 0.3, 1] } },
+    49→    49→};
+    50→    50→
+    51→    51→// ─── Category Helpers ────────────────────────────────────────────────
+    52→    52→
+    53→    53→const CATEGORY_META: Record<string, { icon: string; color: string; bgColor: string; darkBgColor: string }> = {
+    54→    54→  food: { icon: 'restaurant', color: 'text-orange-600', bgColor: 'bg-orange-100', darkBgColor: 'dark:bg-orange-900/40' },
+    55→    55→  transport: { icon: 'directions_car', color: 'text-sky-600', bgColor: 'bg-sky-100', darkBgColor: 'dark:bg-sky-900/40' },
+    56→    56→  shopping: { icon: 'shopping_bag', color: 'text-pink-600', bgColor: 'bg-pink-100', darkBgColor: 'dark:bg-pink-900/40' },
+    57→    57→  entertainment: { icon: 'movie', color: 'text-purple-600', bgColor: 'bg-purple-100', darkBgColor: 'dark:bg-purple-900/40' },
+    58→    58→  bills: { icon: 'receipt_long', color: 'text-red-600', bgColor: 'bg-red-100', darkBgColor: 'dark:bg-red-900/40' },
+    59→    59→  health: { icon: 'local_hospital', color: 'text-emerald-600', bgColor: 'bg-emerald-100', darkBgColor: 'dark:bg-emerald-900/40' },
+    60→    60→  education: { icon: 'school', color: 'text-blue-600', bgColor: 'bg-blue-100', darkBgColor: 'dark:bg-blue-900/40' },
+    61→    61→  salary: { icon: 'account_balance', color: 'text-teal-600', bgColor: 'bg-teal-100', darkBgColor: 'dark:bg-teal-900/40' },
+    62→    62→  freelance: { icon: 'work', color: 'text-violet-600', bgColor: 'bg-violet-100', darkBgColor: 'dark:bg-violet-900/40' },
+    63→    63→  investment: { icon: 'trending_up', color: 'text-emerald-600', bgColor: 'bg-emerald-100', darkBgColor: 'dark:bg-emerald-900/40' },
+    64→    64→  transfer: { icon: 'swap_horiz', color: 'text-cyan-600', bgColor: 'bg-cyan-100', darkBgColor: 'dark:bg-cyan-900/40' },
+    65→    65→  topup: { icon: 'add_circle', color: 'text-green-600', bgColor: 'bg-green-100', darkBgColor: 'dark:bg-green-900/40' },
+    66→    66→  reward: { icon: 'card_giftcard', color: 'text-amber-600', bgColor: 'bg-amber-100', darkBgColor: 'dark:bg-amber-900/40' },
+    67→    67→  other: { icon: 'more_horiz', color: 'text-gray-600', bgColor: 'bg-gray-100', darkBgColor: 'dark:bg-gray-800' },
+    68→    68→};
+    69→    69→
+    70→    70→function getCategoryMeta(category: string) {
+    71→    71→  return CATEGORY_META[category] || CATEGORY_META.other;
+    72→    72→}
+    73→    73→
+    74→    74→function isExpenseType(type: Transaction['type']): boolean {
+    75→    75→  return ['transfer_out', 'payment', 'withdraw', 'qris', 'split_bill'].includes(type);
+    76→    76→}
+    77→    77→
+    78→    78→// ─── Recharts Color Palette ──────────────────────────────────────────
+    79→    79→
+    80→    80→const CHART_COLORS = ['#0040df', '#632ecd', '#006c4f', '#e8a317', '#ba1a1a', '#0891b2', '#db2777', '#65a30d', '#a16207', '#4f46e5'];
+    81→    81→
+    82→    82→const PIE_COLORS = ['#0040df', '#632ecd', '#006c4f', '#e8a317', '#ba1a1a', '#0891b2', '#db2777', '#65a30d'];
+    83→    83→
+    84→    84→// ============================================================
+    85→    85→// 1. SplitSelectFriendsScreen
+    86→    86→// ============================================================
+    87→    87→
+    88→    88→export function SplitSelectFriendsScreen() {
+    89→    89→  const [searchQuery, setSearchQuery] = useState('');
+    90→    90→  const [searchResults, setSearchResults] = useState<UserProfile[]>([]);
+    91→    91→  const [selectedFriends, setSelectedFriends] = useState<UserProfile[]>([]);
+    92→    92→  const [isSearching, setIsSearching] = useState(false);
+    93→    93→  const [hasSearched, setHasSearched] = useState(false);
+    94→    94→  const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    95→    95→
+    96→    96→  const goBack = useAppStore((s) => s.goBack);
+    97→    97→  const setScreen = useAppStore((s) => s.setScreen);
+    98→    98→  const currentUser = useAppStore((s) => s.currentUser);
+    99→    99→
+   100→   100→  const handleSearch = useCallback((query: string) => {
+   101→   101→    setSearchQuery(query);
+   102→   102→    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+   103→   103→
+   104→   104→    if (!query.trim()) {
+   105→   105→      setSearchResults([]);
+   106→   106→      setHasSearched(false);
+   107→   107→      return;
+   108→   108→    }
+   109→   109→
+   110→   110→    setIsSearching(true);
+   111→   111→    searchTimerRef.current = setTimeout(async () => {
+   112→   112→      try {
+   113→   113→        const results = await searchUsers(query.trim());
+   114→   114→        // Exclude current user
+   115→   115→        const filtered = results.filter((u) => u.uid !== currentUser?.uid);
+   116→   116→        setSearchResults(filtered);
+   117→   117→        setHasSearched(true);
+   118→   118→      } catch {
+   119→   119→        setSearchResults([]);
+   120→   120→        setHasSearched(true);
+   121→   121→      } finally {
+   122→   122→        setIsSearching(false);
+   123→   123→      }
+   124→   124→    }, 400);
+   125→   125→  }, [currentUser?.uid]);
+   126→   126→
+   127→   127→  const toggleFriend = useCallback((friend: UserProfile) => {
+   128→   128→    setSelectedFriends((prev) => {
+   129→   129→      const exists = prev.find((f) => f.uid === friend.uid);
+   130→   130→      if (exists) return prev.filter((f) => f.uid !== friend.uid);
+   131→   131→      return [...prev, friend];
+   132→   132→    });
+   133→   133→  }, []);
+   134→   134→
+   135→   135→  const isSelected = useCallback(
+   136→   136→    (uid: string) => selectedFriends.some((f) => f.uid === uid),
+   137→   137→    [selectedFriends],
+   138→   138→  );
+   139→   139→
+   140→   140→  const handleContinue = () => {
+   141→   141→    if (selectedFriends.length === 0) return;
+   142→   142→    setScreen('split-configure', { friends: selectedFriends });
+   143→   143→  };
+   144→   144→
+   145→   145→  return (
+   146→   146→    <motion.div
+   147→   147→      initial={{ opacity: 0 }}
+   148→   148→      animate={{ opacity: 1 }}
+   149→   149→      exit={{ opacity: 0 }}
+   150→   150→      className="flex flex-col h-full bg-[var(--sp-surface)]"
+   151→   151→    >
+   152→   152→      {/* Header */}
+   153→   153→      <div className="flex items-center justify-between px-4 pt-4 pb-2">
+   154→   154→        <button
+   155→   155→          onClick={goBack}
+   156→   156→          className="touch-feedback w-10 h-10 rounded-full bg-[var(--sp-surface-container)] flex items-center justify-center"
+   157→   157→          aria-label="Go back"
+   158→   158→        >
+   159→   159→          <span className="ms text-[var(--sp-on-surface)]">arrow_back</span>
+   160→   160→        </button>
+   161→   161→        <span className="font-semibold text-base text-[var(--sp-on-surface)]">Split Bill</span>
+   162→   162→        <button
+   163→   163→          onClick={() => setScreen('split-requests')}
+   164→   164→          className="touch-feedback w-10 h-10 rounded-full bg-[var(--sp-surface-container)] flex items-center justify-center"
+   165→   165→          aria-label="Split bill history"
+   166→   166→        >
+   167→   167→          <span className="ms text-[var(--sp-on-surface)]">history</span>
+   168→   168→        </button>
+   169→   169→      </div>
+   170→   170→
+   171→   171→      {/* Search Input */}
+   172→   172→      <div className="px-5 pt-4 pb-2">
+   173→   173→        <div className="relative">
+   174→   174→          <span className="ms absolute left-3 top-1/2 -translate-y-1/2 text-[var(--sp-on-surface-variant)] text-xl">
+   175→   175→            search
+   176→   176→          </span>
+   177→   177→          <input
+   178→   178→            type="text"
+   179→   179→            value={searchQuery}
+   180→   180→            onChange={(e) => handleSearch(e.target.value)}
+   181→   181→            placeholder="Search by name or email..."
+   182→   182→            className="w-full pl-11 pr-4 py-3 rounded-2xl bg-[var(--sp-surface-container-low)] border border-[var(--sp-outline-variant)] text-[var(--sp-on-surface)] placeholder:text-[var(--sp-on-surface-variant)] text-sm focus:outline-none focus:ring-2 focus:ring-[var(--sp-primary)]/30 focus:border-[var(--sp-primary)]/50 transition-all"
+   183→   183→          />
+   184→   184→          {isSearching && (
+   185→   185→            <div className="absolute right-3 top-1/2 -translate-y-1/2">
+   186→   186→              <div className="w-5 h-5 border-2 border-[var(--sp-primary)] border-t-transparent rounded-full animate-spin" />
+   187→   187→            </div>
+   188→   188→          )}
+   189→   189→        </div>
+   190→   190→      </div>
+   191→   191→
+   192→   192→      {/* Search Results */}
+   193→   193→      <div className="flex-1 overflow-y-auto custom-scrollbar px-5 pb-4">
+   194→   194→        {hasSearched && searchResults.length === 0 && !isSearching && (
+   195→   195→          <motion.div
+   196→   196→            initial={{ opacity: 0, y: 20 }}
+   197→   197→            animate={{ opacity: 1, y: 0 }}
+   198→   198→            className="flex flex-col items-center justify-center py-20"
+   199→   199→          >
+   200→   200→            <div className="w-20 h-20 rounded-full bg-[var(--sp-surface-container)] flex items-center justify-center mb-4">
+   201→   201→              <span className="ms text-[var(--sp-on-surface-variant)] text-4xl">person_off</span>
+   202→   202→            </div>
+   203→   203→            <p className="text-sm font-medium text-[var(--sp-on-surface)]">No users found</p>
+   204→   204→            <p className="text-xs text-[var(--sp-on-surface-variant)] mt-1">Try a different name or email</p>
+   205→   205→          </motion.div>
+   206→   206→        )}
+   207→   207→
+   208→   208→        {!hasSearched && !searchQuery.trim() && (
+   209→   209→          <motion.div
+   210→   210→            initial={{ opacity: 0, y: 20 }}
+   211→   211→            animate={{ opacity: 1, y: 0 }}
+   212→   212→            className="flex flex-col items-center justify-center py-20"
+   213→   213→          >
+   214→   214→            <div className="w-20 h-20 rounded-full bg-[var(--sp-surface-container)] flex items-center justify-center mb-4">
+   215→   215→              <span className="ms text-[var(--sp-on-surface-variant)] text-4xl">group_add</span>
+   216→   216→            </div>
+   217→   217→            <p className="text-sm font-medium text-[var(--sp-on-surface)]">Search for friends</p>
+   218→   218→            <p className="text-xs text-[var(--sp-on-surface-variant)] mt-1 text-center max-w-[240px]">
+   219→   219→              Enter a name or email to find people to split the bill with
+   220→   220→            </p>
+   221→   221→          </motion.div>
+   222→   222→        )}
+   223→   223→
+   224→   224→        <AnimatePresence mode="popLayout">
+   225→   225→          {searchResults.map((user, index) => (
+   226→   226→            <motion.button
+   227→   227→              key={user.uid}
+   228→   228→              initial={{ opacity: 0, y: 12 }}
+   229→   229→              animate={{ opacity: 1, y: 0 }}
+   230→   230→              exit={{ opacity: 0, x: -40 }}
+   231→   231→              transition={{ delay: index * 0.04, duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+   232→   232→              onClick={() => toggleFriend(user)}
+   233→   233→              className={`touch-feedback w-full flex items-center gap-3 p-3 rounded-2xl mb-2 transition-colors ${
+   234→   234→                isSelected(user.uid)
+   235→   235→                  ? 'bg-[var(--sp-primary-container)]/10 border border-[var(--sp-primary)]/20'
+   236→   236→                  : 'bg-[var(--sp-surface-container-low)] border border-transparent hover:bg-[var(--sp-surface-container)]'
+   237→   237→              }`}
+   238→   238→            >
+   239→   239→              {/* Avatar */}
+   240→   240→              <div
+   241→   241→                className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 text-sm font-semibold ${
+   242→   242→                  isSelected(user.uid)
+   243→   243→                    ? 'bg-[var(--sp-primary)] text-white'
+   244→   244→                    : 'bg-[var(--sp-surface-container-high)] text-[var(--sp-on-surface)]'
+   245→   245→                }`}
+   246→   246→              >
+   247→   247→                {user.avatarUrl ? (
+   248→   248→                  <img
+   249→   249→                    src={user.avatarUrl}
+   250→   250→                    alt={user.fullName}
+   251→   251→                    className="w-full h-full rounded-full object-cover"
+   252→   252→                  />
+   253→   253→                ) : (
+   254→   254→                  user.fullName
+   255→   255→                    .split(' ')
+   256→   256→                    .map((n) => n[0])
+   257→   257→                    .join('')
+   258→   258→                    .toUpperCase()
+   259→   259→                    .slice(0, 2)
+   260→   260→                )}
+   261→   261→              </div>
+   262→   262→
+   263→   263→              {/* Name & Email */}
+   264→   264→              <div className="flex-1 text-left min-w-0">
+   265→   265→                <p className="text-sm font-medium text-[var(--sp-on-surface)] truncate">{user.fullName}</p>
+   266→   266→                <p className="text-xs text-[var(--sp-on-surface-variant)] truncate">{user.email}</p>
+   267→   267→              </div>
+   268→   268→
+   269→   269→              {/* Checkbox */}
+   270→   270→              <div
+   271→   271→                className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center shrink-0 transition-all ${
+   272→   272→                  isSelected(user.uid)
+   273→   273→                    ? 'bg-[var(--sp-primary)] border-[var(--sp-primary)]'
+   274→   274→                    : 'border-[var(--sp-outline-variant)]'
+   275→   275→                }`}
+   276→   276→              >
+   277→   277→                {isSelected(user.uid) && (
+   278→   278→                  <motion.span
+   279→   279→                    initial={{ scale: 0 }}
+   280→   280→                    animate={{ scale: 1 }}
+   281→   281→                    className="ms-filled text-white text-base"
+   282→   282→                    style={{ fontSize: 16 }}
+   283→   283→                  >
+   284→   284→                    check
+   285→   285→                  </motion.span>
+   286→   286→                )}
+   287→   287→              </div>
+   288→   288→            </motion.button>
+   289→   289→          ))}
+   290→   290→        </AnimatePresence>
+   291→   291→      </div>
+   292→   292→
+   293→   293→      {/* Selected Count Badge & Continue Button */}
+   294→   294→      <AnimatePresence>
+   295→   295→        {selectedFriends.length > 0 && (
+   296→   296→          <motion.div
+   297→   297→            initial={{ y: 80, opacity: 0 }}
+   298→   298→            animate={{ y: 0, opacity: 1 }}
+   299→   299→            exit={{ y: 80, opacity: 0 }}
+   300→   300→            transition={{ type: 'spring', stiffness: 300, damping: 30 }}
+   301→   301→            className="px-5 pb-6 pt-3"
+   302→   302→          >
+   303→   303→            {/* Selected count pill */}
+   304→   304→            <div className="flex items-center justify-center mb-3">
+   305→   305→              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--sp-primary-container)]/10">
+   306→   306→                <span className="ms-filled text-[var(--sp-primary)]" style={{ fontSize: 16 }}>
+   307→   307→                  group
+   308→   308→                </span>
+   309→   309→                <span className="text-xs font-semibold text-[var(--sp-primary)]">
+   310→   310→                  {selectedFriends.length} friend{selectedFriends.length > 1 ? 's' : ''} selected
+   311→   311→                </span>
+   312→   312→              </div>
+   313→   313→            </div>
+   314→   314→
+   315→   315→            {/* Continue Button */}
+   316→   316→            <button
+   317→   317→              onClick={handleContinue}
+   318→   318→              className="touch-feedback w-full py-3.5 rounded-2xl bg-[var(--sp-primary)] text-[var(--sp-on-primary)] font-semibold text-sm standard-shadow active:opacity-90 transition-opacity"
+   319→   319→            >
+   320→   320→              Continue
+   321→   321→            </button>
+   322→   322→          </motion.div>
+   323→   323→        )}
+   324→   324→      </AnimatePresence>
+   325→   325→    </motion.div>
+   326→   326→  );
+   327→   327→}
+   328→   328→
+   329→   329→// ============================================================
+   330→   330→// 2. SplitConfigureScreen
+   331→   331→// ============================================================
+   332→   332→
+   333→   333→interface FriendAmount {
+   334→   334→  uid: string;
+   335→   335→  name: string;
+   336→   336→  email: string;
+   337→   337→  avatarUrl: string;
+   338→   338→  amount: string;
+   339→   339→}
+   340→   340→
+   341→   341→export function SplitConfigureScreen() {
+   342→   342→  const goBack = useAppStore((s) => s.goBack);
+   343→   343→  const setScreen = useAppStore((s) => s.setScreen);
+   344→   344→  const navigationData = useAppStore((s) => s.navigationData);
+   345→   345→  const currentUser = useAppStore((s) => s.currentUser);
+   346→   346→  const wallets = useAppStore((s) => s.wallets);
+   347→   347→
+   348→   348→  const friends = (navigationData?.friends as UserProfile[]) || [];
+   349→   349→
+   350→   350→  const [title, setTitle] = useState('Friday Dinner at The Bistro');
+   351→   351→  const [totalAmount, setTotalAmount] = useState('');
+   352→   352→  const [isEquallySplit, setIsEquallySplit] = useState(true);
+   353→   353→  const [friendAmounts, setFriendAmounts] = useState<FriendAmount[]>([]);
+   354→   354→  const [isSubmitting, setIsSubmitting] = useState(false);
+   355→   355→
+   356→   356→  // Initialize friend amounts
+   357→   357→  useEffect(() => {
+   358→   358→    setFriendAmounts(
+   359→   359→      friends.map((f) => ({
+   360→   360→        uid: f.uid,
+   361→   361→        name: f.fullName,
+   362→   362→        email: f.email,
+   363→   363→        avatarUrl: f.avatarUrl || '',
+   364→   364→        amount: '0',
+   365→   365→      })),
+   366→   366→    );
+   367→   367→  }, [friends]);
+   368→   368→
+   369→   369→  const total = parseFloat(totalAmount) || 0;
+   370→   370→  const totalParticipants = friendAmounts.length + 1; // friends + "You"
+   371→   371→
+   372→   372→  // Equal split per person
+   373→   373→  const equalShare = totalParticipants > 0 ? total / totalParticipants : 0;
+   374→   374→  const yourShare = isEquallySplit ? equalShare : parseFloat(friendAmounts[0]?.amount || '0') || 0;
+   375→   375→
+   376→   376→  // Total distributed (friends' amounts + your share)
+   377→   377→  const friendsTotalDistributed = friendAmounts.reduce((sum, f) => sum + (parseFloat(f.amount) || 0), 0);
+   378→   378→  const totalDistributed = isEquallySplit ? equalShare * totalParticipants : friendsTotalDistributed + yourShare;
+   379→   379→  const remaining = total - totalDistributed;
+   380→   380→
+   381→   381→  // For custom split: auto-balance remainder on "You"
+   382→   382→  const effectiveYourShare = isEquallySplit ? equalShare : Math.max(0, total - friendsTotalDistributed);
+   383→   383→
+   384→   384→  // Handle equal split toggle
+   385→   385→  const handleToggleSplit = useCallback(() => {
+   386→   386→    if (isEquallySplit) {
+   387→   387→      // Switching to custom — keep current equal amounts
+   388→   388→      setIsEquallySplit(false);
+   389→   389→    } else {
+   390→   390→      // Switching to equal
+   391→   391→      setIsEquallySplit(true);
+   392→   392→    }
+   393→   393→  }, [isEquallySplit]);
+   394→   394→
+   395→   395→  // Update individual friend amount (custom mode)
+   396→   396→  const handleAmountChange = useCallback((uid: string, value: string) => {
+   397→   397→    const cleaned = value.replace(/[^0-9.]/g, '');
+   398→   398→    setFriendAmounts((prev) => prev.map((f) => (f.uid === uid ? { ...f, amount: cleaned } : f)));
+   399→   399→  }, []);
+   400→   400→
+   401→   401→  const handleSubmit = async () => {
+   402→   402→    if (!title.trim() || total <= 0 || friends.length === 0) return;
+   403→   403→
+   404→   404→    setIsSubmitting(true);
+   405→   405→    try {
+   406→   406→      const participants: SplitParticipant[] = [
+   407→   407→        {
+   408→   408→          userId: currentUser?.uid || '',
+   409→   409→          name: 'You',
+   410→   410→          email: currentUser?.email || '',
+   411→   411→          avatarUrl: currentUser?.avatarUrl || '',
+   412→   412→          amount: isEquallySplit ? equalShare : effectiveYourShare,
+   413→   413→          status: 'paid',
+   414→   414→          paidAt: new Date().toISOString(),
+   415→   415→        },
+   416→   416→        ...friendAmounts.map((f) => ({
+   417→   417→          userId: f.uid,
+   418→   418→          name: f.name,
+   419→   419→          email: f.email,
+   420→   420→          avatarUrl: f.avatarUrl,
+   421→   421→          amount: isEquallySplit ? equalShare : parseFloat(f.amount) || 0,
+   422→   422→          status: 'pending' as const,
+   423→   423→        })),
+   424→   424→      ];
+   425→   425→
+   426→   426→      const defaultWallet = wallets.find((w) => w.isDefault) || wallets[0];
+   427→   427→
+   428→   428→      await createSplitBill({
+   429→   429→        createdBy: currentUser?.uid || '',
+   430→   430→        title: title.trim(),
+   431→   431→        totalAmount: total,
+   432→   432→        currency: defaultWallet?.currency || 'IDR',
+   433→   433→        splitType: isEquallySplit ? 'equal' : 'custom',
+   434→   434→        participants,
+   435→   435→        status: 'active',
+   436→   436→      });
+   437→   437→
+   438→   438→      setScreen('split-requests');
+   439→   439→    } catch {
+   440→   440→      // Handle error silently for now
+   441→   441→    } finally {
+   442→   442→      setIsSubmitting(false);
+   443→   443→    }
+   444→   444→  };
+   445→   445→
+   446→   446→  return (
+   447→   447→    <motion.div
+   448→   448→      initial={{ opacity: 0 }}
+   449→   449→      animate={{ opacity: 1 }}
+   450→   450→      exit={{ opacity: 0 }}
+   451→   451→      className="flex flex-col h-full bg-[var(--sp-surface)]"
+   452→   452→    >
+   453→   453→      {/* Header */}
+   454→   454→      <div className="flex items-center gap-3 px-4 pt-4 pb-2">
+   455→   455→        <button
+   456→   456→          onClick={goBack}
+   457→   457→          className="touch-feedback w-10 h-10 rounded-full bg-[var(--sp-surface-container)] flex items-center justify-center shrink-0"
+   458→   458→          aria-label="Go back"
+   459→   459→        >
+   460→   460→          <span className="ms text-[var(--sp-on-surface)]">arrow_back</span>
+   461→   461→        </button>
+   462→   462→        <span className="font-semibold text-base text-[var(--sp-on-surface)]">Split Bill</span>
+   463→   463→      </div>
+   464→   464→
+   465→   465→      {/* Scrollable Content */}
+   466→   466→      <div className="flex-1 overflow-y-auto custom-scrollbar px-5 pb-32">
+   467→   467→        <motion.div variants={staggerContainer} initial="hidden" animate="visible" className="space-y-5 pt-3">
+   468→   468→          {/* Glass Card - Amount & Title */}
+   469→   469→          <motion.div variants={fadeInUp} custom={0} className="glass-card rounded-3xl p-5 standard-shadow">
+   470→   470→            {/* Total Amount */}
+   471→   471→            <label className="text-xs font-medium text-[var(--sp-on-surface-variant)] uppercase tracking-wider mb-2 block">
+   472→   472→              Total Amount
+   473→   473→            </label>
+   474→   474→            <div className="relative mb-5">
+   475→   475→              <span className="absolute left-4 top-1/2 -translate-y-1/2 text-2xl font-bold text-[var(--sp-primary)]">
+   476→   476→                $
+   477→   477→              </span>
+   478→   478→              <input
+   479→   479→                type="text"
+   480→   480→                inputMode="decimal"
+   481→   481→                value={totalAmount}
+   482→   482→                onChange={(e) => {
+   483→   483→                  const v = e.target.value.replace(/[^0-9.]/g, '');
+   484→   484→                  setTotalAmount(v);
+   485→   485→                }}
+   486→   486→                placeholder="0.00"
+   487→   487→                className="w-full pl-10 pr-4 py-3 rounded-2xl bg-[var(--sp-surface-container-low)] border border-[var(--sp-outline-variant)] text-[var(--sp-on-surface)] text-2xl font-bold focus:outline-none focus:ring-2 focus:ring-[var(--sp-primary)]/30 focus:border-[var(--sp-primary)]/50 transition-all"
+   488→   488→              />
+   489→   489→            </div>
+   490→   490→
+   491→   491→            {/* Title */}
+   492→   492→            <label className="text-xs font-medium text-[var(--sp-on-surface-variant)] uppercase tracking-wider mb-2 block">
+   493→   493→              Bill Title
+   494→   494→            </label>
+   495→   495→            <input
+   496→   496→              type="text"
+   497→   497→              value={title}
+   498→   498→              onChange={(e) => setTitle(e.target.value)}
+   499→   499→              placeholder="Friday Dinner at The Bistro"
+   500→   500→              className="w-full px-4 py-3 rounded-2xl bg-[var(--sp-surface-container-low)] border border-[var(--sp-outline-variant)] text-[var(--sp-on-surface)] text-sm focus:outline-none focus:ring-2 focus:ring-[var(--sp-primary)]/30 focus:border-[var(--sp-primary)]/50 transition-all"
+   501→   501→            />
+   502→   502→          </motion.div>
+   503→   503→
+   504→   504→          {/* Split Type Toggle */}
+   505→   505→          <motion.div variants={fadeInUp} custom={1} className="flex items-center justify-between">
+   506→   506→            <span className="text-sm font-medium text-[var(--sp-on-surface)]">Split Equally</span>
+   507→   507→            <button
+   508→   508→              onClick={handleToggleSplit}
+   509→   509→              className={`touch-feedback relative w-14 h-8 rounded-full transition-colors duration-300 ${
+   510→   510→                isEquallySplit ? 'bg-[var(--sp-primary)]' : 'bg-[var(--sp-outline-variant)]'
+   511→   511→              }`}
+   512→   512→              role="switch"
+   513→   513→              aria-checked={isEquallySplit}
+   514→   514→              aria-label="Toggle split type"
+   515→   515→            >
+   516→   516→              <motion.div
+   517→   517→                className="absolute top-1 w-6 h-6 rounded-full bg-white shadow-md"
+   518→   518→                animate={{ left: isEquallySplit ? 30 : 4 }}
+   519→   519→                transition={{ type: 'spring', stiffness: 500, damping: 30 }}
+   520→   520→              />
+   521→   521→            </button>
+   522→   522→          </motion.div>
+   523→   523→          <motion.div variants={fadeInUp} custom={1}>
+   524→   524→            <span className="text-xs text-[var(--sp-on-surface-variant)]">
+   525→   525→              {isEquallySplit ? 'Everyone pays the same amount' : 'Custom amounts for each person'}
+   526→   526→            </span>
+   527→   527→          </motion.div>
+   528→   528→
+   529→   529→          {/* You (creator) */}
+   530→   530→          <motion.div variants={fadeInUp} custom={2} className="glass-card rounded-2xl p-4 standard-shadow">
+   531→   531→            <div className="flex items-center gap-3">
+   532→   532→              <div className="w-10 h-10 rounded-full bg-[var(--sp-primary)] flex items-center justify-center shrink-0">
+   533→   533→                <span className="ms-filled text-white" style={{ fontSize: 18 }}>
+   534→   534→                  person
+   535→   535→                </span>
+   536→   536→              </div>
+   537→   537→              <div className="flex-1 min-w-0">
+   538→   538→                <p className="text-sm font-semibold text-[var(--sp-on-surface)]">You</p>
+   539→   539→                <p className="text-xs text-[var(--sp-on-surface-variant)]">{currentUser?.email}</p>
+   540→   540→              </div>
+   541→   541→              <div className="text-right">
+   542→   542→                <p className="text-sm font-bold text-[var(--sp-primary)]">
+   543→   543→                  ${isEquallySplit ? equalShare.toFixed(2) : effectiveYourShare.toFixed(2)}
+   544→   544→                </p>
+   545→   545→                <span className="text-[10px] font-medium text-[var(--sp-on-surface-variant)] uppercase">Organizer</span>
+   546→   546→              </div>
+   547→   547→            </div>
+   548→   548→          </motion.div>
+   549→   549→
+   550→   550→          {/* Friends List */}
+   551→   551→          <AnimatePresence>
+   552→   552→            {friendAmounts.map((friend, index) => (
+   553→   553→              <motion.div
+   554→   554→                key={friend.uid}
+   555→   555→                variants={fadeInUp}
+   556→   556→                custom={index + 3}
+   557→   557→                initial="hidden"
+   558→   558→                animate="visible"
+   559→   559→                className="glass-card rounded-2xl p-4 standard-shadow"
+   560→   560→              >
+   561→   561→                <div className="flex items-center gap-3">
+   562→   562→                  <div className="w-10 h-10 rounded-full bg-[var(--sp-surface-container-high)] flex items-center justify-center shrink-0 overflow-hidden">
+   563→   563→                    {friend.avatarUrl ? (
+   564→   564→                      <img
+   565→   565→                        src={friend.avatarUrl}
+   566→   566→                        alt={friend.name}
+   567→   567→                        className="w-full h-full rounded-full object-cover"
+   568→   568→                      />
+   569→   569→                    ) : (
+   570→   570→                      <span className="text-xs font-semibold text-[var(--sp-on-surface)]">
+   571→   571→                        {friend.name
+   572→   572→                          .split(' ')
+   573→   573→                          .map((n) => n[0])
+   574→   574→                          .join('')
+   575→   575→                          .toUpperCase()
+   576→   576→                          .slice(0, 2)}
+   577→   577→                      </span>
+   578→   578→                    )}
+   579→   579→                  </div>
+   580→   580→                  <div className="flex-1 min-w-0">
+   581→   581→                    <p className="text-sm font-medium text-[var(--sp-on-surface)] truncate">{friend.name}</p>
+   582→   582→                    <p className="text-xs text-[var(--sp-on-surface-variant)] truncate">{friend.email}</p>
+   583→   583→                  </div>
+   584→   584→                  {isEquallySplit ? (
+   585→   585→                    <div className="text-right">
+   586→   586→                      <p className="text-sm font-semibold text-[var(--sp-on-surface)]">
+   587→   587→                        ${equalShare.toFixed(2)}
+   588→   588→                      </p>
+   589→   589→                    </div>
+   590→   590→                  ) : (
+   591→   591→                    <div className="relative w-24">
+   592→   592→                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-[var(--sp-on-surface-variant)]">
+   593→   593→                        $
+   594→   594→                      </span>
+   595→   595→                      <input
+   596→   596→                        type="text"
+   597→   597→                        inputMode="decimal"
+   598→   598→                        value={friend.amount}
+   599→   599→                        onChange={(e) => handleAmountChange(friend.uid, e.target.value)}
+   600→   600→                        placeholder="0.00"
+   601→   601→                        className="w-full pl-6 pr-2 py-1.5 rounded-xl bg-[var(--sp-surface-container-low)] border border-[var(--sp-outline-variant)] text-[var(--sp-on-surface)] text-sm font-semibold text-right focus:outline-none focus:ring-2 focus:ring-[var(--sp-primary)]/30 transition-all"
+   602→   602→                      />
+   603→   603→                    </div>
+   604→   604→                  )}
+   605→   605→                </div>
+   606→   606→              </motion.div>
+   607→   607→            ))}
+   608→   608→          </AnimatePresence>
+   609→   609→        </motion.div>
+   610→   610→      </div>
+   611→   611→
+   612→   612→      {/* Fixed Bottom - Summary & Send Button */}
+   613→   613→      <motion.div
+   614→   614→        initial={{ y: 40, opacity: 0 }}
+   615→   615→        animate={{ y: 0, opacity: 1 }}
+   616→   616→        transition={{ delay: 0.3, duration: 0.4 }}
+   617→   617→        className="absolute bottom-0 left-0 right-0 glass rounded-t-3xl border-t border-[var(--sp-outline-variant)] px-5 pb-6 pt-4"
+   618→   618→      >
+   619→   619→        {/* Summary Bar */}
+   620→   620→        <div className="flex items-center justify-between mb-4 text-xs">
+   621→   621→          <div>
+   622→   622→            <span className="text-[var(--sp-on-surface-variant)]">Distributed </span>
+   623→   623→            <span className="font-semibold text-[var(--sp-on-surface)]">
+   624→   624→              ${totalDistributed.toFixed(2)}
+   625→   625→            </span>
+   626→   626→          </div>
+   627→   627→          <div>
+   628→   628→            <span className="text-[var(--sp-on-surface-variant)]">Remaining </span>
+   629→   629→            <span
+   630→   630→              className={`font-semibold ${
+   631→   631→                Math.abs(remaining) < 0.01
+   632→   632→                  ? 'text-[var(--sp-secondary)]'
+   633→   633→                  : 'text-[var(--sp-error)]'
+   634→   634→              }`}
+   635→   635→            >
+   636→   636→              ${Math.abs(remaining).toFixed(2)}
+   637→   637→            </span>
+   638→   638→          </div>
+   639→   639→        </div>
+   640→   640→
+   641→   641→        {/* Send Requests Button */}
+   642→   642→        <button
+   643→   643→          onClick={handleSubmit}
+   644→   644→          disabled={isSubmitting || total <= 0 || !title.trim()}
+   645→   645→          className="touch-feedback w-full py-3.5 rounded-2xl bg-[var(--sp-primary)] text-[var(--sp-on-primary)] font-semibold text-sm standard-shadow disabled:opacity-40 disabled:cursor-not-allowed active:opacity-90 transition-opacity flex items-center justify-center gap-2"
+   646→   646→        >
+   647→   647→          {isSubmitting ? (
+   648→   648→            <>
+   649→   649→              <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+   650→   650→              <span>Sending...</span>
+   651→   651→            </>
+   652→   652→          ) : (
+   653→   653→            <>
+   654→   654→              <span className="ms" style={{ fontSize: 18 }}>send</span>
+   655→   655→              <span>Send Requests</span>
+   656→   656→            </>
+   657→   657→          )}
+   658→   658→        </button>
+   659→   659→      </motion.div>
+   660→   660→    </motion.div>
+   661→   661→  );
+   662→   662→}
+   663→   663→
+   664→   664→// ============================================================
+   665→   665→// 3. SplitRequestsScreen
+   666→   666→// ============================================================
+   667→   667→
+   668→   668→export function SplitRequestsScreen() {
+   669→   669→  const goBack = useAppStore((s) => s.goBack);
+   670→   670→  const setScreen = useAppStore((s) => s.setScreen);
+   671→   671→  const splitBills = useAppStore((s) => s.splitBills);
+   672→   672→  const currentUser = useAppStore((s) => s.currentUser);
+   673→   673→  const [activeTab, setActiveTab] = useState<'sent' | 'received'>('sent');
+   674→   674→
+   675→   675→  // Sent bills: created by current user
+   676→   676→  const sentBills = useMemo(
+   677→   677→    () => splitBills.filter((b) => b.createdBy === currentUser?.uid),
+   678→   678→    [splitBills, currentUser?.uid],
+   679→   679→  );
+   680→   680→
+   681→   681→  // Received bills: current user is a participant (not creator)
+   682→   682→  const receivedBills = useMemo(
+   683→   683→    () =>
+   684→   684→      splitBills.filter(
+   685→   685→        (b) =>
+   686→   686→          b.createdBy !== currentUser?.uid &&
+   687→   687→          b.participants.some((p) => p.userId === currentUser?.uid),
+   688→   688→      ),
+   689→   689→    [splitBills, currentUser?.uid],
+   690→   690→  );
+   691→   691→
+   692→   692→  const activeBills = activeTab === 'sent' ? sentBills : receivedBills;
+   693→   693→
+   694→   694→  function getStatusBadge(status: SplitBill['status']) {
+   695→   695→    switch (status) {
+   696→   696→      case 'active':
+   697→   697→        return (
+   698→   698→          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-[10px] font-semibold uppercase">
+   699→   699→            <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+   700→   700→            Active
+   701→   701→          </span>
+   702→   702→        );
+   703→   703→      case 'completed':
+   704→   704→        return (
+   705→   705→          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 text-[10px] font-semibold uppercase">
+   706→   706→            <span className="ms-filled" style={{ fontSize: 12 }}>check_circle</span>
+   707→   707→            Completed
+   708→   708→          </span>
+   709→   709→        );
+   710→   710→      case 'cancelled':
+   711→   711→        return (
+   712→   712→          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400 text-[10px] font-semibold uppercase">
+   713→   713→            <span className="ms" style={{ fontSize: 12 }}>cancel</span>
+   714→   714→            Cancelled
+   715→   715→          </span>
+   716→   716→        );
+   717→   717→    }
+   718→   718→  }
+   719→   719→
+   720→   720→  function getProgressInfo(bill: SplitBill) {
+   721→   721→    const paid = bill.participants.filter((p) => p.status === 'paid').length;
+   722→   722→    const total = bill.participants.length;
+   723→   723→    return { paid, total };
+   724→   724→  }
+   725→   725→
+   726→   726→  return (
+   727→   727→    <motion.div
+   728→   728→      initial={{ opacity: 0 }}
+   729→   729→      animate={{ opacity: 1 }}
+   730→   730→      exit={{ opacity: 0 }}
+   731→   731→      className="flex flex-col h-full bg-[var(--sp-surface)]"
+   732→   732→    >
+   733→   733→      {/* Header */}
+   734→   734→      <div className="flex items-center gap-3 px-4 pt-4 pb-2">
+   735→   735→        <button
+   736→   736→          onClick={goBack}
+   737→   737→          className="touch-feedback w-10 h-10 rounded-full bg-[var(--sp-surface-container)] flex items-center justify-center shrink-0"
+   738→   738→          aria-label="Go back"
+   739→   739→        >
+   740→   740→          <span className="ms text-[var(--sp-on-surface)]">arrow_back</span>
+   741→   741→        </button>
+   742→   742→        <span className="font-semibold text-base text-[var(--sp-on-surface)]">Split Requests</span>
+   743→   743→      </div>
+   744→   744→
+   745→   745→      {/* Tabs */}
+   746→   746→      <div className="px-5 pt-3 pb-2">
+   747→   747→        <div className="flex rounded-2xl bg-[var(--sp-surface-container)] p-1">
+   748→   748→          {(['sent', 'received'] as const).map((tab) => (
+   749→   749→            <button
+   750→   750→              key={tab}
+   751→   751→              onClick={() => setActiveTab(tab)}
+   752→   752→              className={`touch-feedback flex-1 py-2.5 rounded-xl text-sm font-medium transition-all duration-300 ${
+   753→   753→                activeTab === tab
+   754→   754→                  ? 'bg-[var(--sp-surface-container-lowest)] text-[var(--sp-primary)] shadow-sm'
+   755→   755→                  : 'text-[var(--sp-on-surface-variant)]'
+   756→   756→              }`}
+   757→   757→            >
+   758→   758→              {tab === 'sent' ? 'Sent' : 'Received'}
+   759→   759→              {(tab === 'sent' ? sentBills : receivedBills).length > 0 && (
+   760→   760→                <span className="ml-1.5 inline-flex items-center justify-center w-5 h-5 rounded-full bg-[var(--sp-primary)] text-white text-[10px] font-bold">
+   761→   761→                  {(tab === 'sent' ? sentBills : receivedBills).length}
+   762→   762→                </span>
+   763→   763→              )}
+   764→   764→            </button>
+   765→   765→          ))}
+   766→   766→        </div>
+   767→   767→      </div>
+   768→   768→
+   769→   769→      {/* Bills List */}
+   770→   770→      <div className="flex-1 overflow-y-auto custom-scrollbar px-5 pb-6">
+   771→   771→        {activeBills.length === 0 ? (
+   772→   772→          <motion.div
+   773→   773→            initial={{ opacity: 0, y: 20 }}
+   774→   774→            animate={{ opacity: 1, y: 0 }}
+   775→   775→            className="flex flex-col items-center justify-center py-20"
+   776→   776→          >
+   777→   777→            <div className="w-20 h-20 rounded-full bg-[var(--sp-surface-container)] flex items-center justify-center mb-4">
+   778→   778→              <span className="ms text-[var(--sp-on-surface-variant)] text-4xl">call_split</span>
+   779→   779→            </div>
+   780→   780→            <p className="text-sm font-medium text-[var(--sp-on-surface)]">
+   781→   781→              No {activeTab} requests
+   782→   782→            </p>
+   783→   783→            <p className="text-xs text-[var(--sp-on-surface-variant)] mt-1 text-center max-w-[240px]">
+   784→   784→              {activeTab === 'sent'
+   785→   785→                ? 'You haven\'t sent any split requests yet'
+   786→   786→                : 'No one has sent you a split request'}
+   787→   787→            </p>
+   788→   788→            {activeTab === 'sent' && (
+   789→   789→              <button
+   790→   790→                onClick={() => setScreen('split-select-friends')}
+   791→   791→                className="touch-feedback mt-5 px-5 py-2.5 rounded-2xl bg-[var(--sp-primary)] text-[var(--sp-on-primary)] text-sm font-semibold"
+   792→   792→              >
+   793→   793→                Create Split Bill
+   794→   794→              </button>
+   795→   795→            )}
+   796→   796→          </motion.div>
+   797→   797→        ) : (
+   798→   798→          <motion.div
+   799→   799→            variants={staggerContainer}
+   800→   800→            initial="hidden"
+   801→   801→            animate="visible"
+   802→   802→            className="space-y-3 pt-2"
+   803→   803→          >
+   804→   804→            <AnimatePresence mode="popLayout">
+   805→   805→              {activeBills.map((bill, index) => {
+   806→   806→                const progress = getProgressInfo(bill);
+   807→   807→                return (
+   808→   808→                  <motion.button
+   809→   809→                    key={bill.id}
+   810→   810→                    variants={fadeInUp}
+   811→   811→                    custom={index}
+   812→   812→                    initial="hidden"
+   813→   813→                    animate="visible"
+   814→   814→                    exit={{ opacity: 0, x: -40 }}
+   815→   815→                    layout
+   816→   816→                    onClick={() => {}}
+   817→   817→                    className="touch-feedback w-full text-left glass-card rounded-2xl p-4 standard-shadow"
+   818→   818→                  >
+   819→   819→                    {/* Top row: title + status */}
+   820→   820→                    <div className="flex items-start justify-between mb-3">
+   821→   821→                      <div className="flex items-center gap-2.5 min-w-0">
+   822→   822→                        <div className="w-10 h-10 rounded-xl bg-[var(--sp-primary)]/10 flex items-center justify-center shrink-0">
+   823→   823→                          <span className="ms-filled text-[var(--sp-primary)]" style={{ fontSize: 20 }}>
+   824→   824→                            receipt_long
+   825→   825→                          </span>
+   826→   826→                        </div>
+   827→   827→                        <div className="min-w-0">
+   828→   828→                          <p className="text-sm font-semibold text-[var(--sp-on-surface)] truncate">
+   829→   829→                            {bill.title}
+   830→   830→                          </p>
+   831→   831→                          <p className="text-xs text-[var(--sp-on-surface-variant)]">
+   832→   832→                            {bill.participants.length} participant{bill.participants.length > 1 ? 's' : ''}
+   833→   833→                          </p>
+   834→   834→                        </div>
+   835→   835→                      </div>
+   836→   836→                      {getStatusBadge(bill.status)}
+   837→   837→                    </div>
+   838→   838→
+   839→   839→                    {/* Amount */}
+   840→   840→                    <p className="text-lg font-bold text-[var(--sp-on-surface)] mb-3">
+   841→   841→                      {formatCurrency(bill.totalAmount, bill.currency)}
+   842→   842→                    </p>
+   843→   843→
+   844→   844→                    {/* Progress bar */}
+   845→   845→                    {bill.status === 'active' && (
+   846→   846→                      <div className="space-y-1.5">
+   847→   847→                        <div className="flex items-center justify-between text-[10px]">
+   848→   848→                          <span className="text-[var(--sp-on-surface-variant)]">
+   849→   849→                            {progress.paid} of {progress.total} paid
+   850→   850→                          </span>
+   851→   851→                          <span className="font-semibold text-[var(--sp-primary)]">
+   852→   852→                            {progress.total > 0 ? Math.round((progress.paid / progress.total) * 100) : 0}%
+   853→   853→                          </span>
+   854→   854→                        </div>
+   855→   855→                        <div className="w-full h-1.5 rounded-full bg-[var(--sp-surface-container-high)]">
+   856→   856→                          <motion.div
+   857→   857→                            className="h-full rounded-full bg-[var(--sp-primary)]"
+   858→   858→                            initial={{ width: 0 }}
+   859→   859→                            animate={{
+   860→   860→                              width: `${progress.total > 0 ? (progress.paid / progress.total) * 100 : 0}%`,
+   861→   861→                            }}
+   862→   862→                            transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1], delay: index * 0.1 }}
+   863→   863→                          />
+   864→   864→                        </div>
+   865→   865→                      </div>
+   866→   866→                    )}
+   867→   867→
+   868→   868→                    {/* Date */}
+   869→   869→                    <p className="text-[10px] text-[var(--sp-on-surface-variant)] mt-2">
+   870→   870→                      {new Date(bill.createdAt).toLocaleDateString('en-US', {
+   871→   871→                        month: 'short',
+   872→   872→                        day: 'numeric',
+   873→   873→                        year: 'numeric',
+   874→   874→                      })}
+   875→   875→                    </p>
+   876→   876→                  </motion.button>
+   877→   877→                );
+   878→   878→              })}
+   879→   879→            </AnimatePresence>
+   880→   880→          </motion.div>
+   881→   881→        )}
+   882→   882→      </div>
+   883→   883→    </motion.div>
+   884→   884→  );
+   885→   885→}
+   886→   886→
+   887→   887→// ============================================================
+   888→   888→// 4. AnalyticsScreen
+   889→   889→// ============================================================
+   890→   890→
+   891→   891→type Period = 'week' | 'month' | 'year';
+   892→   892→
+   893→   893→export function AnalyticsScreen() {
+   894→   894→  const transactions = useAppStore((s) => s.transactions);
+   895→   895→  const goBack = useAppStore((s) => s.goBack);
+   896→   896→  const [period, setPeriod] = useState<Period>('month');
+   897→   897→
+   898→   898→  // Filter transactions by period
+   899→   899→  const filteredTransactions = useMemo(() => {
+   900→   900→    const now = new Date();
+   901→   901→    return transactions.filter((t) => {
+   902→   902→      const d = new Date(t.createdAt);
+   903→   903→      switch (period) {
+   904→   904→        case 'week': {
+   905→   905→          const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+   906→   906→          return d >= weekAgo;
+   907→   907→        }
+   908→   908→        case 'month': {
+   909→   909→          return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+   910→   910→        }
+   911→   911→        case 'year': {
+   912→   912→          return d.getFullYear() === now.getFullYear();
+   913→   913→        }
+   914→   914→      }
+   915→   915→    });
+   916→   916→  }, [transactions, period]);
+   917→   917→
+   918→   918→  // Previous period transactions for comparison
+   919→   919→  const previousPeriodTransactions = useMemo(() => {
+   920→   920→    const now = new Date();
+   921→   921→    return transactions.filter((t) => {
+   922→   922→      const d = new Date(t.createdAt);
+   923→   923→      switch (period) {
+   924→   924→        case 'week': {
+   925→   925→          const twoWeeksAgo = new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000);
+   926→   926→          const oneWeekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+   927→   927→          return d >= twoWeeksAgo && d < oneWeekAgo;
+   928→   928→        }
+   929→   929→        case 'month': {
+   930→   930→          const prevMonth = now.getMonth() === 0 ? 11 : now.getMonth() - 1;
+   931→   931→          const prevYear = now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear();
+   932→   932→          return d.getMonth() === prevMonth && d.getFullYear() === prevYear;
+   933→   933→        }
+   934→   934→        case 'year': {
+   935→   935→          return d.getFullYear() === now.getFullYear() - 1;
+   936→   936→        }
+   937→   937→      }
+   938→   938→    });
+   939→   939→  }, [transactions, period]);
+   940→   940→
+   941→   941→  // Compute totals
+   942→   942→  const totalIncome = useMemo(
+   943→   943→    () => filteredTransactions.filter((t) => !isExpenseType(t.type)).reduce((s, t) => s + t.amount, 0),
+   944→   944→    [filteredTransactions],
+   945→   945→  );
+   946→   946→  const totalExpense = useMemo(
+   947→   947→    () => filteredTransactions.filter((t) => isExpenseType(t.type)).reduce((s, t) => s + t.amount, 0),
+   948→   948→    [filteredTransactions],
+   949→   949→  );
+   950→   950→  const prevIncome = useMemo(
+   951→   951→    () => previousPeriodTransactions.filter((t) => !isExpenseType(t.type)).reduce((s, t) => s + t.amount, 0),
+   952→   952→    [previousPeriodTransactions],
+   953→   953→  );
+   954→   954→  const prevExpense = useMemo(
+   955→   955→    () => previousPeriodTransactions.filter((t) => isExpenseType(t.type)).reduce((s, t) => s + t.amount, 0),
+   956→   956→    [previousPeriodTransactions],
+   957→   957→  );
+   958→   958→
+   959→   959→  // Cashflow chart data
+   960→   960→  const cashflowData = useMemo(() => {
+   961→   961→    const map = new Map<string, { label: string; income: number; expense: number }>();
+   962→   962→
+   963→   963→    filteredTransactions.forEach((t) => {
+   964→   964→      const d = new Date(t.createdAt);
+   965→   965→      let key: string;
+   966→   966→      let label: string;
+   967→   967→
+   968→   968→      switch (period) {
+   969→   969→        case 'week': {
+   970→   970→          key = d.toLocaleDateString('en-US', { weekday: 'short' });
+   971→   971→          label = key;
+   972→   972→          break;
+   973→   973→        }
+   974→   974→        case 'month': {
+   975→   975→          key = `day-${d.getDate()}`;
+   976→   976→          label = d.getDate().toString();
+   977→   977→          break;
+   978→   978→        }
+   979→   979→        case 'year': {
+   980→   980→          key = d.toLocaleDateString('en-US', { month: 'short' });
+   981→   981→          label = key;
+   982→   982→          break;
+   983→   983→        }
+   984→   984→      }
+   985→   985→
+   986→   986→      if (!map.has(key)) map.set(key, { label, income: 0, expense: 0 });
+   987→   987→      const entry = map.get(key)!;
+   988→   988→      if (isExpenseType(t.type)) {
+   989→   989→        entry.expense += t.amount;
+   990→   990→      } else {
+   991→   991→        entry.income += t.amount;
+   992→   992→      }
+   993→   993→    });
+   994→   994→
+   995→   995→    return Array.from(map.values());
+   996→   996→  }, [filteredTransactions, period]);
+   997→   997→
+   998→   998→  // Expense breakdown by category
+   999→   999→  const expenseBreakdown = useMemo(() => {
+  1000→  1000→    const catMap = new Map<string, number>();
+  1001→  1001→    filteredTransactions
+  1002→  1002→      .filter((t) => isExpenseType(t.type))
+  1003→  1003→      .forEach((t) => {
+  1004→  1004→        catMap.set(t.category, (catMap.get(t.category) || 0) + t.amount);
+  1005→  1005→      });
+  1006→  1006→    return Array.from(catMap.entries())
+  1007→  1007→      .map(([category, amount]) => ({ category, amount }))
+  1008→  1008→      .sort((a, b) => b.amount - a.amount);
+  1009→  1009→  }, [filteredTransactions]);
+  1010→  1010→
+  1011→  1011→  // Income sources (by type)
+  1012→  1012→  const incomeSources = useMemo(() => {
+  1013→  1013→    const typeMap = new Map<string, number>();
+  1014→  1014→    filteredTransactions
+  1015→  1015→      .filter((t) => !isExpenseType(t.type))
+  1016→  1016→      .forEach((t) => {
+  1017→  1017→        typeMap.set(t.type, (typeMap.get(t.type) || 0) + t.amount);
+  1018→  1018→      });
+  1019→  1019→    return Array.from(typeMap.entries())
+  1020→  1020→      .map(([type, amount]) => ({ type, amount }))
+  1021→  1021→      .sort((a, b) => b.amount - a.amount);
+  1022→  1022→  }, [filteredTransactions]);
+  1023→  1023→
+  1024→  1024→  // Spending category list with percentages
+  1025→  1025→  const spendingCategories = useMemo(() => {
+  1026→  1026→    const totalExp = expenseBreakdown.reduce((s, e) => s + e.amount, 0);
+  1027→  1027→    return expenseBreakdown.map((item) => ({
+  1028→  1028→      ...item,
+  1029→  1029→      percentage: totalExp > 0 ? (item.amount / totalExp) * 100 : 0,
+  1030→  1030→      meta: getCategoryMeta(item.category),
+  1031→  1031→    }));
+  1032→  1032→  }, [expenseBreakdown]);
+  1033→  1033→
+  1034→  1034→  const periodLabels: Record<Period, string> = { week: 'Week', month: 'Month', year: 'Year' };
+  1035→  1035→
+  1036→  1036→  const hasData = filteredTransactions.length > 0;
+  1037→  1037→
+  1038→  1038→  return (
+  1039→  1039→    <motion.div
+  1040→  1040→      initial={{ opacity: 0 }}
+  1041→  1041→      animate={{ opacity: 1 }}
+  1042→  1042→      exit={{ opacity: 0 }}
+  1043→  1043→      className="flex flex-col h-full bg-[var(--sp-surface)]"
+  1044→  1044→    >
+  1045→  1045→      {/* Header */}
+  1046→  1046→      <div className="flex items-center gap-3 px-4 pt-4 pb-2">
+  1047→  1047→        <button
+  1048→  1048→          onClick={goBack}
+  1049→  1049→          className="touch-feedback w-10 h-10 rounded-full bg-[var(--sp-surface-container)] flex items-center justify-center shrink-0"
+  1050→  1050→          aria-label="Go back"
+  1051→  1051→        >
+  1052→  1052→          <span className="ms text-[var(--sp-on-surface)]">arrow_back</span>
+  1053→  1053→        </button>
+  1054→  1054→        <span className="font-semibold text-base text-[var(--sp-on-surface)]">Analytics</span>
+  1055→  1055→      </div>
+  1056→  1056→
+  1057→  1057→      {/* Period Selector */}
+  1058→  1058→      <div className="px-5 pt-3 pb-2">
+  1059→  1059→        <div className="flex rounded-2xl bg-[var(--sp-surface-container)] p-1">
+  1060→  1060→          {(['week', 'month', 'year'] as const).map((p) => (
+  1061→  1061→            <button
+  1062→  1062→              key={p}
+  1063→  1063→              onClick={() => setPeriod(p)}
+  1064→  1064→              className={`touch-feedback flex-1 py-2.5 rounded-xl text-sm font-medium transition-all duration-300 ${
+  1065→  1065→                period === p
+  1066→  1066→                  ? 'bg-[var(--sp-surface-container-lowest)] text-[var(--sp-primary)] shadow-sm'
+  1067→  1067→                  : 'text-[var(--sp-on-surface-variant)]'
+  1068→  1068→              }`}
+  1069→  1069→            >
+  1070→  1070→              {periodLabels[p]}
+  1071→  1071→            </button>
+  1072→  1072→          ))}
+  1073→  1073→        </div>
+  1074→  1074→      </div>
+  1075→  1075→
+  1076→  1076→      {/* Content */}
+  1077→  1077→      <div className="flex-1 overflow-y-auto custom-scrollbar px-5 pb-8">
+  1078→  1078→        {!hasData ? (
+  1079→  1079→          <motion.div
+  1080→  1080→            initial={{ opacity: 0, y: 20 }}
+  1081→  1081→            animate={{ opacity: 1, y: 0 }}
+  1082→  1082→            className="flex flex-col items-center justify-center py-20"
+  1083→  1083→          >
+  1084→  1084→            <div className="w-20 h-20 rounded-full bg-[var(--sp-surface-container)] flex items-center justify-center mb-4">
+  1085→  1085→              <span className="ms text-[var(--sp-on-surface-variant)] text-4xl">analytics</span>
+  1086→  1086→            </div>
+  1087→  1087→            <p className="text-sm font-medium text-[var(--sp-on-surface)]">No transactions yet</p>
+  1088→  1088→            <p className="text-xs text-[var(--sp-on-surface-variant)] mt-1 text-center max-w-[240px]">
+  1089→  1089→              Your analytics will appear here once you start making transactions
+  1090→  1090→            </p>
+  1091→  1091→          </motion.div>
+  1092→  1092→        ) : (
+  1093→  1093→          <motion.div variants={staggerContainer} initial="hidden" animate="visible" className="space-y-5 pt-3">
+  1094→  1094→            {/* ─── Monthly Comparison Cards ─── */}
+  1095→  1095→            <motion.div variants={fadeInUp} custom={0} className="grid grid-cols-3 gap-3">
+  1096→  1096→              <ComparisonCard
+  1097→  1097→                label="Total In"
+  1098→  1098→                current={totalIncome}
+  1099→  1099→                previous={prevIncome}
+  1100→  1100→                currency={filteredTransactions[0]?.currency || 'IDR'}
+  1101→  1101→                positive
+  1102→  1102→              />
+  1103→  1103→              <ComparisonCard
+  1104→  1104→                label="Total Out"
+  1105→  1105→                current={totalExpense}
+  1106→  1106→                previous={prevExpense}
+  1107→  1107→                currency={filteredTransactions[0]?.currency || 'IDR'}
+  1108→  1108→              />
+  1109→  1109→              <ComparisonCard
+  1110→  1110→                label="Net"
+  1111→  1111→                current={totalIncome - totalExpense}
+  1112→  1112→                previous={prevIncome - prevExpense}
+  1113→  1113→                currency={filteredTransactions[0]?.currency || 'IDR'}
+  1114→  1114→                positive
+  1115→  1115→              />
+  1116→  1116→            </motion.div>
+  1117→  1117→
+  1118→  1118→            {/* ─── Cashflow Chart ─── */}
+  1119→  1119→            {cashflowData.length > 0 && (
+  1120→  1120→              <motion.div variants={fadeInUp} custom={1} className="glass-card rounded-3xl p-4 standard-shadow">
+  1121→  1121→                <div className="flex items-center gap-2 mb-4">
+  1122→  1122→                  <span className="ms text-[var(--sp-primary)]" style={{ fontSize: 20 }}>show_chart</span>
+  1123→  1123→                  <h3 className="text-sm font-semibold text-[var(--sp-on-surface)]">Cashflow</h3>
+  1124→  1124→                </div>
+  1125→  1125→                <div className="w-full h-[200px]">
+  1126→  1126→                  <ResponsiveContainer width="100%" height="100%">
+  1127→  1127→                    <AreaChart data={cashflowData} margin={{ top: 5, right: 5, left: -20, bottom: 0 }}>
+  1128→  1128→                      <defs>
+  1129→  1129→                        <linearGradient id="incomeGrad" x1="0" y1="0" x2="0" y2="1">
+  1130→  1130→                          <stop offset="5%" stopColor="#006c4f" stopOpacity={0.3} />
+  1131→  1131→                          <stop offset="95%" stopColor="#006c4f" stopOpacity={0} />
+  1132→  1132→                        </linearGradient>
+  1133→  1133→                        <linearGradient id="expenseGrad" x1="0" y1="0" x2="0" y2="1">
+  1134→  1134→                          <stop offset="5%" stopColor="#ba1a1a" stopOpacity={0.3} />
+  1135→  1135→                          <stop offset="95%" stopColor="#ba1a1a" stopOpacity={0} />
+  1136→  1136→                        </linearGradient>
+  1137→  1137→                      </defs>
+  1138→  1138→                      <CartesianGrid strokeDasharray="3 3" stroke="var(--sp-outline-variant)" vertical={false} />
+  1139→  1139→                      <XAxis
+  1140→  1140→                        dataKey="label"
+  1141→  1141→                        tick={{ fill: 'var(--sp-on-surface-variant)', fontSize: 10 }}
+  1142→  1142→                        axisLine={false}
+  1143→  1143→                        tickLine={false}
+  1144→  1144→                      />
+  1145→  1145→                      <YAxis
+  1146→  1146→                        tick={{ fill: 'var(--sp-on-surface-variant)', fontSize: 10 }}
+  1147→  1147→                        axisLine={false}
+  1148→  1148→                        tickLine={false}
+  1149→  1149→                        tickFormatter={(v: number) => {
+  1150→  1150→                          if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
+  1151→  1151→                          if (v >= 1_000) return `${(v / 1_000).toFixed(0)}K`;
+  1152→  1152→                          return v.toString();
+  1153→  1153→                        }}
+  1154→  1154→                      />
+  1155→  1155→                      <Tooltip
+  1156→  1156→                        contentStyle={{
+  1157→  1157→                          backgroundColor: 'var(--sp-surface-container-lowest)',
+  1158→  1158→                          border: '1px solid var(--sp-outline-variant)',
+  1159→  1159→                          borderRadius: 12,
+  1160→  1160→                          fontSize: 12,
+  1161→  1161→                          boxShadow: '0 4px 20px rgba(0,0,0,0.05)',
+  1162→  1162→                        }}
+  1163→  1163→                        labelStyle={{ color: 'var(--sp-on-surface)', fontWeight: 600 }}
+  1164→  1164→                        formatter={(value: number) => [formatCurrency(value), '']}
+  1165→  1165→                      />
+  1166→  1166→                      <Area
+  1167→  1167→                        type="monotone"
+  1168→  1168→                        dataKey="income"
+  1169→  1169→                        name="Income"
+  1170→  1170→                        stroke="#006c4f"
+  1171→  1171→                        strokeWidth={2}
+  1172→  1172→                        fill="url(#incomeGrad)"
+  1173→  1173→                      />
+  1174→  1174→                      <Area
+  1175→  1175→                        type="monotone"
+  1176→  1176→                        dataKey="expense"
+  1177→  1177→                        name="Expense"
+  1178→  1178→                        stroke="#ba1a1a"
+  1179→  1179→                        strokeWidth={2}
+  1180→  1180→                        fill="url(#expenseGrad)"
+  1181→  1181→                      />
+  1182→  1182→                      <Legend
+  1183→  1183→                        verticalAlign="top"
+  1184→  1184→                        align="right"
+  1185→  1185→                        iconType="circle"
+  1186→  1186→                        iconSize={8}
+  1187→  1187→                        wrapperStyle={{ fontSize: 11, color: 'var(--sp-on-surface-variant)' }}
+  1188→  1188→                      />
+  1189→  1189→                    </AreaChart>
+  1190→  1190→                  </ResponsiveContainer>
+  1191→  1191→                </div>
+  1192→  1192→              </motion.div>
+  1193→  1193→            )}
+  1194→  1194→
+  1195→  1195→            {/* ─── Expense Breakdown (Pie/Donut) ─── */}
+  1196→  1196→            {expenseBreakdown.length > 0 && (
+  1197→  1197→              <motion.div variants={fadeInUp} custom={2} className="glass-card rounded-3xl p-4 standard-shadow">
+  1198→  1198→                <div className="flex items-center gap-2 mb-4">
+  1199→  1199→                  <span className="ms text-[var(--sp-tertiary)]" style={{ fontSize: 20 }}>donut_large</span>
+  1200→  1200→                  <h3 className="text-sm font-semibold text-[var(--sp-on-surface)]">Expense Breakdown</h3>
+  1201→  1201→                </div>
+  1202→  1202→                <div className="flex items-center gap-4">
+  1203→  1203→                  <div className="w-[140px] h-[140px] shrink-0">
+  1204→  1204→                    <ResponsiveContainer width="100%" height="100%">
+  1205→  1205→                      <PieChart>
+  1206→  1206→                        <Pie
+  1207→  1207→                          data={expenseBreakdown}
+  1208→  1208→                          cx="50%"
+  1209→  1209→                          cy="50%"
+  1210→  1210→                          innerRadius={40}
+  1211→  1211→                          outerRadius={65}
+  1212→  1212→                          paddingAngle={3}
+  1213→  1213→                          dataKey="amount"
+  1214→  1214→                          nameKey="category"
+  1215→  1215→                        >
+  1216→  1216→                          {expenseBreakdown.map((_, idx) => (
+  1217→  1217→                            <Cell key={idx} fill={PIE_COLORS[idx % PIE_COLORS.length]} />
+  1218→  1218→                          ))}
+  1219→  1219→                        </Pie>
+  1220→  1220→                        <Tooltip
+  1221→  1221→                          contentStyle={{
+  1222→  1222→                            backgroundColor: 'var(--sp-surface-container-lowest)',
+  1223→  1223→                            border: '1px solid var(--sp-outline-variant)',
+  1224→  1224→                            borderRadius: 12,
+  1225→  1225→                            fontSize: 12,
+  1226→  1226→                            boxShadow: '0 4px 20px rgba(0,0,0,0.05)',
+  1227→  1227→                          }}
+  1228→  1228→                          formatter={(value: number) => [formatCurrency(value), '']}
+  1229→  1229→                        />
+  1230→  1230→                      </PieChart>
+  1231→  1231→                    </ResponsiveContainer>
+  1232→  1232→                  </div>
+  1233→  1233→                  <div className="flex-1 space-y-2 max-h-[140px] overflow-y-auto no-scrollbar">
+  1234→  1234→                    {expenseBreakdown.slice(0, 6).map((item, idx) => (
+  1235→  1235→                      <div key={item.category} className="flex items-center gap-2">
+  1236→  1236→                        <div
+  1237→  1237→                          className="w-3 h-3 rounded-full shrink-0"
+  1238→  1238→                          style={{ backgroundColor: PIE_COLORS[idx % PIE_COLORS.length] }}
+  1239→  1239→                        />
+  1240→  1240→                        <span className="text-xs text-[var(--sp-on-surface-variant)] capitalize flex-1 truncate">
+  1241→  1241→                          {item.category}
+  1242→  1242→                        </span>
+  1243→  1243→                        <span className="text-xs font-semibold text-[var(--sp-on-surface)]">
+  1244→  1244→                          {formatCurrency(item.amount, filteredTransactions[0]?.currency || 'IDR')}
+  1245→  1245→                        </span>
+  1246→  1246→                      </div>
+  1247→  1247→                    ))}
+  1248→  1248→                  </div>
+  1249→  1249→                </div>
+  1250→  1250→              </motion.div>
+  1251→  1251→            )}
+  1252→  1252→
+  1253→  1253→            {/* ─── Income Sources (Bar Chart) ─── */}
+  1254→  1254→            {incomeSources.length > 0 && (
+  1255→  1255→              <motion.div variants={fadeInUp} custom={3} className="glass-card rounded-3xl p-4 standard-shadow">
+  1256→  1256→                <div className="flex items-center gap-2 mb-4">
+  1257→  1257→                  <span className="ms text-[var(--sp-secondary)]" style={{ fontSize: 20 }}>bar_chart</span>
+  1258→  1258→                  <h3 className="text-sm font-semibold text-[var(--sp-on-surface)]">Income Sources</h3>
+  1259→  1259→                </div>
+  1260→  1260→                <div className="w-full h-[180px]">
+  1261→  1261→                  <ResponsiveContainer width="100%" height="100%">
+  1262→  1262→                    <BarChart data={incomeSources} margin={{ top: 5, right: 5, left: -20, bottom: 0 }}>
+  1263→  1263→                      <CartesianGrid strokeDasharray="3 3" stroke="var(--sp-outline-variant)" vertical={false} />
+  1264→  1264→                      <XAxis
+  1265→  1265→                        dataKey="type"
+  1266→  1266→                        tick={{ fill: 'var(--sp-on-surface-variant)', fontSize: 10 }}
+  1267→  1267→                        axisLine={false}
+  1268→  1268→                        tickLine={false}
+  1269→  1269→                        tickFormatter={(v: string) => v.replace('_', ' ')}
+  1270→  1270→                      />
+  1271→  1271→                      <YAxis
+  1272→  1272→                        tick={{ fill: 'var(--sp-on-surface-variant)', fontSize: 10 }}
+  1273→  1273→                        axisLine={false}
+  1274→  1274→                        tickLine={false}
+  1275→  1275→                        tickFormatter={(v: number) => {
+  1276→  1276→                          if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
+  1277→  1277→                          if (v >= 1_000) return `${(v / 1_000).toFixed(0)}K`;
+  1278→  1278→                          return v.toString();
+  1279→  1279→                        }}
+  1280→  1280→                      />
+  1281→  1281→                      <Tooltip
+  1282→  1282→                        contentStyle={{
+  1283→  1283→                          backgroundColor: 'var(--sp-surface-container-lowest)',
+  1284→  1284→                          border: '1px solid var(--sp-outline-variant)',
+  1285→  1285→                          borderRadius: 12,
+  1286→  1286→                          fontSize: 12,
+  1287→  1287→                          boxShadow: '0 4px 20px rgba(0,0,0,0.05)',
+  1288→  1288→                        }}
+  1289→  1289→                        formatter={(value: number) => [formatCurrency(value), '']}
+  1290→  1290→                      />
+  1291→  1291→                      <Bar dataKey="amount" name="Amount" radius={[6, 6, 0, 0]}>
+  1292→  1292→                        {incomeSources.map((_, idx) => (
+  1293→  1293→                          <Cell key={idx} fill={CHART_COLORS[idx % CHART_COLORS.length]} />
+  1294→  1294→                        ))}
+  1295→  1295→                      </Bar>
+  1296→  1296→                    </BarChart>
+  1297→  1297→                  </ResponsiveContainer>
+  1298→  1298→                </div>
+  1299→  1299→              </motion.div>
+  1300→  1300→            )}
+  1301→  1301→
+  1302→  1302→            {/* ─── Spending Categories List ─── */}
+  1303→  1303→            {spendingCategories.length > 0 && (
+  1304→  1304→              <motion.div variants={fadeInUp} custom={4} className="glass-card rounded-3xl p-4 standard-shadow">
+  1305→  1305→                <div className="flex items-center gap-2 mb-4">
+  1306→  1306→                  <span className="ms text-[var(--sp-primary)]" style={{ fontSize: 20 }}>category</span>
+  1307→  1307→                  <h3 className="text-sm font-semibold text-[var(--sp-on-surface)]">Spending Categories</h3>
+  1308→  1308→                </div>
+  1309→  1309→                <div className="space-y-1 max-h-[320px] overflow-y-auto custom-scrollbar">
+  1310→  1310→                  {spendingCategories.map((item, idx) => (
+  1311→  1311→                    <motion.div
+  1312→  1312→                      key={item.category}
+  1313→  1313→                      initial={{ opacity: 0, x: -10 }}
+  1314→  1314→                      animate={{ opacity: 1, x: 0 }}
+  1315→  1315→                      transition={{ delay: idx * 0.05, duration: 0.3 }}
+  1316→  1316→                      className="flex items-center gap-3 p-2.5 rounded-xl hover:bg-[var(--sp-surface-container-low)] transition-colors"
+  1317→  1317→                    >
+  1318→  1318→                      {/* Icon */}
+  1319→  1319→                      <div
+  1320→  1320→                        className={`w-9 h-9 rounded-xl ${item.meta.bgColor} ${item.meta.darkBgColor} flex items-center justify-center shrink-0`}
+  1321→  1321→                      >
+  1322→  1322→                        <span className={`${item.meta.color}`} style={{ fontSize: 18, fontFamily: "'Material Symbols Outlined'" }}>
+  1323→  1323→                          {item.meta.icon}
+  1324→  1324→                        </span>
+  1325→  1325→                      </div>
+  1326→  1326→
+  1327→  1327→                      {/* Name + Progress */}
+  1328→  1328→                      <div className="flex-1 min-w-0">
+  1329→  1329→                        <div className="flex items-center justify-between mb-1">
+  1330→  1330→                          <span className="text-sm font-medium text-[var(--sp-on-surface)] capitalize truncate">
+  1331→  1331→                            {item.category}
+  1332→  1332→                          </span>
+  1333→  1333→                          <span className="text-xs font-semibold text-[var(--sp-on-surface)] shrink-0 ml-2">
+  1334→  1334→                            {formatCurrency(item.amount, filteredTransactions[0]?.currency || 'IDR')}
+  1335→  1335→                          </span>
+  1336→  1336→                        </div>
+  1337→  1337→                        <div className="flex items-center gap-2">
+  1338→  1338→                          <div className="flex-1 h-1.5 rounded-full bg-[var(--sp-surface-container-high)]">
+  1339→  1339→                            <motion.div
+  1340→  1340→                              className="h-full rounded-full"
+  1341→  1341→                              style={{ backgroundColor: CHART_COLORS[idx % CHART_COLORS.length] }}
+  1342→  1342→                              initial={{ width: 0 }}
+  1343→  1343→                              animate={{ width: `${item.percentage}%` }}
+  1344→  1344→                              transition={{ duration: 0.6, delay: idx * 0.05, ease: [0.16, 1, 0.3, 1] }}
+  1345→  1345→                            />
+  1346→  1346→                          </div>
+  1347→  1347→                          <span className="text-[10px] font-semibold text-[var(--sp-on-surface-variant)] shrink-0 w-9 text-right">
+  1348→  1348→                            {item.percentage.toFixed(1)}%
+  1349→  1349→                          </span>
+  1350→  1350→                        </div>
+  1351→  1351→                      </div>
+  1352→  1352→                    </motion.div>
+  1353→  1353→                  ))}
+  1354→  1354→                </div>
+  1355→  1355→              </motion.div>
+  1356→  1356→            )}
+  1357→  1357→          </motion.div>
+  1358→  1358→        )}
+  1359→  1359→      </div>
+  1360→  1360→    </motion.div>
+  1361→  1361→  );
+  1362→  1362→}
+  1363→  1363→
+  1364→  1364→// ─── Comparison Card Sub-Component ───────────────────────────────────
+  1365→  1365→
+  1366→  1366→function ComparisonCard({
+  1367→  1367→  label,
+  1368→  1368→  current,
+  1369→  1369→  previous,
+  1370→  1370→  currency,
+  1371→  1371→  positive = false,
+  1372→  1372→}: {
+  1373→  1373→  label: string;
+  1374→  1374→  current: number;
+  1375→  1375→  previous: number;
+  1376→  1376→  currency: string;
+  1377→  1377→  positive?: boolean;
+  1378→  1378→}) {
+  1379→  1379→  const diff = previous > 0 ? ((current - previous) / previous) * 100 : 0;
+  1380→  1380→  const isPositive = diff >= 0;
+  1381→  1381→
+  1382→  1382→  return (
+  1383→  1383→    <div className="glass-card rounded-2xl p-3 standard-shadow flex flex-col gap-1.5">
+  1384→  1384→      <span className="text-[10px] font-medium text-[var(--sp-on-surface-variant)] uppercase tracking-wider">
+  1385→  1385→        {label}
+  1386→  1386→      </span>
+  1387→  1387→      <span className="text-sm font-bold text-[var(--sp-on-surface)] leading-tight truncate">
+  1388→  1388→        {formatCurrency(current, currency)}
+  1389→  1389→      </span>
+  1390→  1390→      {previous > 0 && (
+  1391→  1391→        <div className="flex items-center gap-0.5">
+  1392→  1392→          <span
+  1393→  1393→            className={`ms-filled ${positive ? (isPositive ? 'text-[var(--sp-secondary)]' : 'text-[var(--sp-error)]') : (isPositive ? 'text-[var(--sp-error)]' : 'text-[var(--sp-secondary)]')}`}
+  1394→  1394→            style={{ fontSize: 14 }}
+  1395→  1395→          >
+  1396→  1396→            {isPositive ? 'trending_up' : 'trending_down'}
+  1397→  1397→          </span>
+  1398→  1398→          <span
+  1399→  1399→            className={`text-[10px] font-semibold ${
+  1400→  1400→              positive
+  1401→  1401→                ? isPositive
+  1402→  1402→                  ? 'text-[var(--sp-secondary)]'
+  1403→  1403→                  : 'text-[var(--sp-error)]'
+  1404→  1404→                : isPositive
+  1405→  1405→                  ? 'text-[var(--sp-error)]'
+  1406→  1406→                  : 'text-[var(--sp-secondary)]'
+  1407→  1407→            }`}
+  1408→  1408→          >
+  1409→  1409→            {Math.abs(diff).toFixed(1)}%
+  1410→  1410→          </span>
+  1411→  1411→        </div>
+  1412→  1412→      )}
+  1413→  1413→    </div>
+  1414→  1414→  );
+  1415→  1415→}

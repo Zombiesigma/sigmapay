@@ -1,0 +1,772 @@
+  1701→                      />
+  1702→                    </div>
+  1703→
+  1704→                    <div>
+  1705→                      <label className="mb-1 block text-xs font-semibold" style={{ color: 'var(--sp-on-surface-variant)' }}>
+  1706→                        Date of Birth
+  1707→                      </label>
+  1708→                      <input
+  1709→                        type="date"
+  1710→                        value={dob}
+  1711→                        onChange={(e) => setDob(e.target.value)}
+  1712→                        className="w-full rounded-xl px-4 py-3 text-sm outline-none transition-shadow focus:ring-2"
+  1713→                        style={{
+  1714→                          backgroundColor: 'var(--sp-surface-container-low)',
+  1715→                          color: 'var(--sp-on-surface)',
+  1716→                          ringColor: 'var(--sp-primary)',
+  1717→                        }}
+  1718→                      />
+  1719→                    </div>
+  1720→
+  1721→                    <div>
+  1722→                      <label className="mb-1 block text-xs font-semibold" style={{ color: 'var(--sp-on-surface-variant)' }}>
+  1723→                        Address
+  1724→                      </label>
+  1725→                      <textarea
+  1726→                        value={address}
+  1727→                        onChange={(e) => setAddress(e.target.value)}
+  1728→                        placeholder="Enter your residential address"
+  1729→                        rows={3}
+  1730→                        className="w-full resize-none rounded-xl px-4 py-3 text-sm outline-none transition-shadow focus:ring-2"
+  1731→                        style={{
+  1732→                          backgroundColor: 'var(--sp-surface-container-low)',
+  1733→                          color: 'var(--sp-on-surface)',
+  1734→                          ringColor: 'var(--sp-primary)',
+  1735→                        }}
+  1736→                      />
+  1737→                    </div>
+  1738→                  </div>
+  1739→                </div>
+  1740→              )}
+  1741→
+  1742→              {/* Step 1: ID Document Upload */}
+  1743→              {step === 1 && (
+  1744→                <div className="space-y-4">
+  1745→                  <div>
+  1746→                    <h2 className="text-base font-bold mb-1" style={{ color: 'var(--sp-on-surface)' }}>
+  1747→                      Upload ID Document
+  1748→                    </h2>
+  1749→                    <p className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>
+  1750→                      Take a clear photo of your {idType} or upload from gallery.
+  1751→                    </p>
+  1752→                  </div>
+  1753→
+  1754→                  {!documentUploaded ? (
+  1755→                    <div className="space-y-4">
+  1756→                      <div
+  1757→                        className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed p-8"
+  1758→                        style={{ borderColor: 'var(--sp-outline-variant)', background: 'var(--sp-surface-container-low)' }}
+  1759→                      >
+  1760→                        <span className="ms mb-3" style={{ fontSize: 48, color: 'var(--sp-outline)' }}>
+  1761→                          badge
+  1762→                        </span>
+  1763→                        <p className="text-sm font-medium" style={{ color: 'var(--sp-on-surface)' }}>
+  1764→                          Document Preview
+  1765→                        </p>
+  1766→                        <p className="mt-1 text-xs text-center" style={{ color: 'var(--sp-on-surface-variant)' }}>
+  1767→                          Your uploaded document will appear here
+  1768→                        </p>
+  1769→                      </div>
+  1770→
+  1771→                      <div className="flex gap-3">
+  1772→                        <button
+  1773→                          onClick={() => {
+  1774→                            setDocumentUploaded(true);
+  1775→                            toast.success('Document uploaded successfully');
+  1776→                          }}
+  1777→                          className="touch-feedback flex flex-1 flex-col items-center gap-2 rounded-2xl p-4"
+  1778→                          style={{ backgroundColor: 'var(--sp-surface-container)' }}
+  1779→                        >
+  1780→                          <span className="ms ms-filled" style={{ fontSize: 28, color: 'var(--sp-primary)' }}>
+  1781→                            photo_camera
+  1782→                          </span>
+  1783→                          <span className="text-xs font-semibold" style={{ color: 'var(--sp-on-surface)' }}>
+  1784→                            Camera
+  1785→                          </span>
+  1786→                        </button>
+  1787→                        <button
+  1788→                          onClick={() => {
+  1789→                            setDocumentUploaded(true);
+  1790→                            toast.success('Document uploaded successfully');
+  1791→                          }}
+  1792→                          className="touch-feedback flex flex-1 flex-col items-center gap-2 rounded-2xl p-4"
+  1793→                          style={{ backgroundColor: 'var(--sp-surface-container)' }}
+  1794→                        >
+  1795→                          <span className="ms ms-filled" style={{ fontSize: 28, color: 'var(--sp-primary)' }}>
+  1796→                            photo_library
+  1797→                          </span>
+  1798→                          <span className="text-xs font-semibold" style={{ color: 'var(--sp-on-surface)' }}>
+  1799→                            Gallery
+  1800→                          </span>
+  1801→                        </button>
+  1802→                      </div>
+  1803→                    </div>
+  1804→                  ) : (
+  1805→                    <motion.div
+  1806→                      initial={{ opacity: 0, scale: 0.95 }}
+  1807→                      animate={{ opacity: 1, scale: 1 }}
+  1808→                    >
+  1809→                      <div
+  1810→                        className="flex flex-col items-center justify-center rounded-2xl p-6"
+  1811→                        style={{ backgroundColor: 'var(--sp-surface-container)' }}
+  1812→                      >
+  1813→                        <span className="ms ms-filled mb-3" style={{ fontSize: 48, color: 'var(--sp-secondary)' }}>
+  1814→                          check_circle
+  1815→                        </span>
+  1816→                        <p className="text-sm font-bold" style={{ color: 'var(--sp-on-surface)' }}>
+  1817→                          Document Uploaded
+  1818→                        </p>
+  1819→                        <p className="mt-1 text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>
+  1820→                          {idType} — {idNumber}
+  1821→                        </p>
+  1822→                        <button
+  1823→                          onClick={() => setDocumentUploaded(false)}
+  1824→                          className="touch-feedback mt-3 text-xs font-semibold underline"
+  1825→                          style={{ color: 'var(--sp-primary)' }}
+  1826→                        >
+  1827→                          Re-upload
+  1828→                        </button>
+  1829→                      </div>
+  1830→                    </motion.div>
+  1831→                  )}
+  1832→
+  1833→                  <div className="glass-card rounded-2xl p-4">
+  1834→                    <p className="text-xs font-semibold mb-2" style={{ color: 'var(--sp-on-surface)' }}>
+  1835→                      📋 Tips for a clear photo:
+  1836→                    </p>
+  1837→                    <ul className="space-y-1.5 text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>
+  1838→                      <li className="flex items-start gap-2">
+  1839→                        <span className="mt-0.5 h-1 w-1 shrink-0 rounded-full bg-[var(--sp-on-surface-variant)]" />
+  1840→                        Ensure all text is clearly visible
+  1841→                      </li>
+  1842→                      <li className="flex items-start gap-2">
+  1843→                        <span className="mt-0.5 h-1 w-1 shrink-0 rounded-full bg-[var(--sp-on-surface-variant)]" />
+  1844→                        Avoid glare and shadows
+  1845→                      </li>
+  1846→                      <li className="flex items-start gap-2">
+  1847→                        <span className="mt-0.5 h-1 w-1 shrink-0 rounded-full bg-[var(--sp-on-surface-variant)]" />
+  1848→                        All four corners must be in frame
+  1849→                      </li>
+  1850→                    </ul>
+  1851→                  </div>
+  1852→                </div>
+  1853→              )}
+  1854→
+  1855→              {/* Step 2: Selfie */}
+  1856→              {step === 2 && (
+  1857→                <div className="space-y-4">
+  1858→                  <div>
+  1859→                    <h2 className="text-base font-bold mb-1" style={{ color: 'var(--sp-on-surface)' }}>
+  1860→                      Take a Selfie
+  1861→                    </h2>
+  1862→                    <p className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>
+  1863→                      We need a selfie to verify your identity against your ID document.
+  1864→                    </p>
+  1865→                  </div>
+  1866→
+  1867→                  {!selfieTaken ? (
+  1868→                    <div className="space-y-4">
+  1869→                      <div
+  1870→                        className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed p-8"
+  1871→                        style={{ borderColor: 'var(--sp-outline-variant)', background: 'var(--sp-surface-container-low)' }}
+  1872→                      >
+  1873→                        {/* Face outline */}
+  1874→                        <div className="mb-4 flex h-32 w-32 items-center justify-center rounded-full border-2" style={{ borderColor: 'var(--sp-outline)' }}>
+  1875→                          <span className="ms" style={{ fontSize: 48, color: 'var(--sp-outline)' }}>
+  1876→                            face
+  1877→                          </span>
+  1878→                        </div>
+  1879→                        <p className="text-sm font-medium" style={{ color: 'var(--sp-on-surface)' }}>
+  1880→                          Position your face in the center
+  1881→                        </p>
+  1882→                      </div>
+  1883→
+  1884→                      <div className="glass-card rounded-2xl p-4">
+  1885→                        <p className="text-xs font-semibold mb-2" style={{ color: 'var(--sp-on-surface)' }}>
+  1886→                          📸 Selfie guidelines:
+  1887→                        </p>
+  1888→                        <ul className="space-y-1.5 text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>
+  1889→                          <li className="flex items-start gap-2">
+  1890→                            <span className="mt-0.5 h-1 w-1 shrink-0 rounded-full bg-[var(--sp-on-surface-variant)]" />
+  1891→                            Remove glasses, hats, and masks
+  1892→                          </li>
+  1893→                          <li className="flex items-start gap-2">
+  1894→                            <span className="mt-0.5 h-1 w-1 shrink-0 rounded-full bg-[var(--sp-on-surface-variant)]" />
+  1895→                            Ensure good, even lighting
+  1896→                          </li>
+  1897→                          <li className="flex items-start gap-2">
+  1898→                            <span className="mt-0.5 h-1 w-1 shrink-0 rounded-full bg-[var(--sp-on-surface-variant)]" />
+  1899→                            Look straight at the camera
+  1900→                          </li>
+  1901→                          <li className="flex items-start gap-2">
+  1902→                            <span className="mt-0.5 h-1 w-1 shrink-0 rounded-full bg-[var(--sp-on-surface-variant)]" />
+  1903→                            Keep a neutral expression
+  1904→                          </li>
+  1905→                        </ul>
+  1906→                      </div>
+  1907→
+  1908→                      <button
+  1909→                        onClick={() => {
+  1910→                          setSelfieTaken(true);
+  1911→                          toast.success('Selfie captured successfully');
+  1912→                        }}
+  1913→                        className="touch-feedback flex w-full items-center justify-center gap-2 rounded-2xl px-4 py-3.5 text-sm font-semibold text-white"
+  1914→                        style={{ backgroundColor: 'var(--sp-primary)' }}
+  1915→                      >
+  1916→                        <span className="ms ms-filled">photo_camera</span>
+  1917→                        Take Selfie
+  1918→                      </button>
+  1919→                    </div>
+  1920→                  ) : (
+  1921→                    <motion.div
+  1922→                      initial={{ opacity: 0, scale: 0.95 }}
+  1923→                      animate={{ opacity: 1, scale: 1 }}
+  1924→                      className="space-y-4"
+  1925→                    >
+  1926→                      <div
+  1927→                        className="flex flex-col items-center justify-center rounded-2xl p-6"
+  1928→                        style={{ backgroundColor: 'var(--sp-surface-container)' }}
+  1929→                      >
+  1930→                        <div className="mb-3 flex h-24 w-24 items-center justify-center rounded-full" style={{ background: 'var(--sp-surface-container-low)' }}>
+  1931→                          <span className="ms ms-filled" style={{ fontSize: 40, color: 'var(--sp-secondary)' }}>
+  1932→                            face
+  1933→                          </span>
+  1934→                        </div>
+  1935→                        <p className="text-sm font-bold" style={{ color: 'var(--sp-on-surface)' }}>
+  1936→                          Selfie Captured
+  1937→                        </p>
+  1938→                        <button
+  1939→                          onClick={() => setSelfieTaken(false)}
+  1940→                          className="touch-feedback mt-3 text-xs font-semibold underline"
+  1941→                          style={{ color: 'var(--sp-primary)' }}
+  1942→                        >
+  1943→                          Retake
+  1944→                        </button>
+  1945→                      </div>
+  1946→                    </motion.div>
+  1947→                  )}
+  1948→                </div>
+  1949→              )}
+  1950→
+  1951→              {/* Step 3: Verification Status */}
+  1952→              {step === 3 && (
+  1953→                <div className="flex flex-1 flex-col items-center justify-center space-y-4 py-8">
+  1954→                  <motion.div
+  1955→                    initial={{ scale: 0 }}
+  1956→                    animate={{ scale: 1 }}
+  1957→                    transition={{ type: 'spring', stiffness: 200, damping: 15, delay: 0.2 }}
+  1958→                  >
+  1959→                    <div
+  1960→                      className="flex h-28 w-28 items-center justify-center rounded-full"
+  1961→                      style={{ background: 'linear-gradient(135deg, var(--sp-primary), var(--sp-primary-container))' }}
+  1962→                    >
+  1963→                      <span className="ms ms-filled text-white" style={{ fontSize: 56 }}>
+  1964→                        hourglass_top
+  1965→                      </span>
+  1966→                    </div>
+  1967→                  </motion.div>
+  1968→
+  1969→                  <motion.div
+  1970→                    initial={{ opacity: 0, y: 20 }}
+  1971→                    animate={{ opacity: 1, y: 0 }}
+  1972→                    transition={{ delay: 0.4 }}
+  1973→                    className="text-center"
+  1974→                  >
+  1975→                    <h2 className="text-xl font-bold" style={{ color: 'var(--sp-on-surface)' }}>
+  1976→                      Under Review
+  1977→                    </h2>
+  1978→                    <p className="mt-2 max-w-xs text-sm leading-relaxed" style={{ color: 'var(--sp-on-surface-variant)' }}>
+  1979→                      Your identity documents have been submitted and are currently being reviewed. This usually takes 1-2 business days.
+  1980→                    </p>
+  1981→                  </motion.div>
+  1982→
+  1983→                  <motion.div
+  1984→                    initial={{ opacity: 0 }}
+  1985→                    animate={{ opacity: 1 }}
+  1986→                    transition={{ delay: 0.6 }}
+  1987→                    className="glass-card w-full rounded-2xl p-4"
+  1988→                  >
+  1989→                    <div className="space-y-3">
+  1990→                      <div className="flex items-center justify-between">
+  1991→                        <span className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>Full Name</span>
+  1992→                        <span className="text-xs font-semibold" style={{ color: 'var(--sp-on-surface)' }}>{fullName}</span>
+  1993→                      </div>
+  1994→                      <div className="flex items-center justify-between">
+  1995→                        <span className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>ID Type</span>
+  1996→                        <span className="text-xs font-semibold" style={{ color: 'var(--sp-on-surface)' }}>{idType}</span>
+  1997→                      </div>
+  1998→                      <div className="flex items-center justify-between">
+  1999→                        <span className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>ID Number</span>
+  2000→                        <span className="text-xs font-semibold" style={{ color: 'var(--sp-on-surface)' }}>{idNumber}</span>
+  2001→                      </div>
+  2002→                      <div className="flex items-center justify-between">
+  2003→                        <span className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>Status</span>
+  2004→                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
+  2005→                          <span className="ms" style={{ fontSize: 12 }}>schedule</span>
+  2006→                          Pending
+  2007→                        </span>
+  2008→                      </div>
+  2009→                    </div>
+  2010→                  </motion.div>
+  2011→
+  2012→                  <motion.div
+  2013→                    initial={{ opacity: 0 }}
+  2014→                    animate={{ opacity: 1 }}
+  2015→                    transition={{ delay: 0.8 }}
+  2016→                    className="w-full"
+  2017→                  >
+  2018→                    <button
+  2019→                      onClick={goBack}
+  2020→                      className="touch-feedback w-full rounded-2xl px-4 py-3.5 text-sm font-semibold"
+  2021→                      style={{ backgroundColor: 'var(--sp-surface-container)', color: 'var(--sp-on-surface)' }}
+  2022→                    >
+  2023→                      Done
+  2024→                    </button>
+  2025→                  </motion.div>
+  2026→                </div>
+  2027→              )}
+  2028→            </motion.div>
+  2029→          </AnimatePresence>
+  2030→
+  2031→          {/* Navigation Buttons (hidden on step 3) */}
+  2032→          {step < 3 && (
+  2033→            <motion.div
+  2034→              variants={fadeUpVariants}
+  2035→              custom={10}
+  2036→              className="mt-auto flex gap-3 pt-6"
+  2037→            >
+  2038→              {step > 0 && (
+  2039→                <button
+  2040→                  onClick={() => setStep(step - 1)}
+  2041→                  className="touch-feedback flex-1 rounded-2xl px-4 py-3.5 text-sm font-semibold"
+  2042→                  style={{ backgroundColor: 'var(--sp-surface-container)', color: 'var(--sp-on-surface)' }}
+  2043→                >
+  2044→                  Back
+  2045→                </button>
+  2046→              )}
+  2047→              <button
+  2048→                onClick={handleNext}
+  2049→                disabled={!isStepValid}
+  2050→                className="touch-feedback flex-1 rounded-2xl px-4 py-3.5 text-sm font-semibold text-white transition-opacity disabled:opacity-40"
+  2051→                style={{ backgroundColor: 'var(--sp-primary)' }}
+  2052→              >
+  2053→                {step === 2 ? 'Submit' : 'Next'}
+  2054→              </button>
+  2055→            </motion.div>
+  2056→          )}
+  2057→        </motion.div>
+  2058→      </div>
+  2059→    </motion.div>
+  2060→  );
+  2061→}
+  2062→
+  2063→// ═══════════════════════════════════════════════════════════════════
+  2064→// 7. PRIVACY POLICY SCREEN
+  2065→// ═══════════════════════════════════════════════════════════════════
+  2066→
+  2067→function LegalContentWrapper({ title, children }: { title: string; children: React.ReactNode }) {
+  2068→  return (
+  2069→    <motion.div
+  2070→      className="no-scrollbar flex min-h-dvh flex-col bg-[var(--sp-surface)]"
+  2071→      variants={pageVariants}
+  2072→      initial="initial"
+  2073→      animate="animate"
+  2074→      exit="exit"
+  2075→    >
+  2076→      <ScreenHeader title={title} onBack={useAppStore((s) => s.goBack)} />
+  2077→      <div className="custom-scrollbar mx-auto max-w-lg flex-1 overflow-y-auto px-4 pb-8 pt-4">
+  2078→        <motion.div
+  2079→          variants={staggerContainer}
+  2080→          initial="hidden"
+  2081→          animate="visible"
+  2082→          className="space-y-5"
+  2083→        >
+  2084→          {/* Sigma branding */}
+  2085→          <motion.div variants={fadeUpVariants} custom={0} className="flex items-center gap-2">
+  2086→            <SigmaIcon size={20} className="text-[var(--sp-primary)]" />
+  2087→            <span className="text-sm font-bold" style={{ color: 'var(--sp-primary)' }}>SigmaPay</span>
+  2088→          </motion.div>
+  2089→          <motion.p variants={fadeUpVariants} custom={1} className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>
+  2090→            Last updated: January 15, 2025
+  2091→          </motion.p>
+  2092→          {children}
+  2093→        </motion.div>
+  2094→      </div>
+  2095→    </motion.div>
+  2096→  );
+  2097→}
+  2098→
+  2099→export function PrivacyPolicyScreen() {
+  2100→  const sections = [
+  2101→    {
+  2102→      title: '1. Information We Collect',
+  2103→      content:
+  2104→        'We collect information you provide directly, including your name, email address, phone number, date of birth, government-issued ID information, and financial account details when you create an account or use our services. We also collect usage data, device information, and location data when you use the SigmaPay app.',
+  2105→    },
+  2106→    {
+  2107→      title: '2. How We Use Your Information',
+  2108→      content:
+  2109→        'Your information is used to provide and improve our financial services, process transactions, verify your identity (KYC), prevent fraud, comply with legal requirements, communicate with you about your account, and personalize your experience within the app.',
+  2110→    },
+  2111→    {
+  2112→      title: '3. Data Sharing',
+  2113→      content:
+  2114→        'We do not sell your personal information. We may share data with financial partners, payment processors, and regulatory authorities as required by law. All third-party partners are bound by strict data protection agreements.',
+  2115→    },
+  2116→    {
+  2117→      title: '4. Data Security',
+  2118→      content:
+  2119→        'We implement industry-standard security measures including end-to-end encryption, two-factor authentication, secure socket layer (SSL) technology, and regular security audits to protect your personal and financial data.',
+  2120→    },
+  2121→    {
+  2122→      title: '5. Data Retention',
+  2123→      content:
+  2124→        'We retain your personal data for as long as your account is active or as needed to provide services. Financial transaction records are retained for a minimum of 5 years as required by financial regulations. You may request deletion of non-essential data.',
+  2125→    },
+  2126→    {
+  2127→      title: '6. Your Rights',
+  2128→      content:
+  2129→        'You have the right to access, correct, or delete your personal information. You can manage your data preferences in Settings. To exercise any of these rights, contact us at privacy@sigmapay.com.',
+  2130→    },
+  2131→    {
+  2132→      title: '7. Cookies & Tracking',
+  2133→      content:
+  2134→        'We use essential cookies for app functionality and analytics cookies to understand usage patterns. You can disable non-essential cookies in your device settings. We do not use third-party advertising cookies.',
+  2135→    },
+  2136→    {
+  2137→      title: '8. Contact Us',
+  2138→      content:
+  2139→        'If you have questions about this Privacy Policy, contact our Data Protection Officer at privacy@sigmapay.com or write to: SigmaPay Privacy Team, Jl. Sudirman No. 123, Jakarta 12190, Indonesia.',
+  2140→    },
+  2141→  ];
+  2142→
+  2143→  return (
+  2144→    <LegalContentWrapper title="Privacy Policy">
+  2145→      {sections.map((section, i) => (
+  2146→        <motion.div key={i} variants={fadeUpVariants} custom={i + 2}>
+  2147→          <h2 className="mb-2 text-sm font-bold" style={{ color: 'var(--sp-on-surface)' }}>
+  2148→            {section.title}
+  2149→          </h2>
+  2150→          <p className="text-xs leading-relaxed" style={{ color: 'var(--sp-on-surface-variant)' }}>
+  2151→            {section.content}
+  2152→          </p>
+  2153→        </motion.div>
+  2154→      ))}
+  2155→    </LegalContentWrapper>
+  2156→  );
+  2157→}
+  2158→
+  2159→// ═══════════════════════════════════════════════════════════════════
+  2160→// 8. TERMS OF SERVICE SCREEN
+  2161→// ═══════════════════════════════════════════════════════════════════
+  2162→
+  2163→export function TermsOfServiceScreen() {
+  2164→  const sections = [
+  2165→    {
+  2166→      title: '1. Acceptance of Terms',
+  2167→      content:
+  2168→        'By downloading, installing, or using SigmaPay, you agree to be bound by these Terms of Service. If you do not agree with any part of these terms, you must not use the app. These terms constitute a legally binding agreement between you and SigmaPay.',
+  2169→    },
+  2170→    {
+  2171→      title: '2. Account Registration',
+  2172→      content:
+  2173→        'You must be at least 18 years old to create an account. You are responsible for providing accurate and complete information during registration. You must keep your account credentials secure and are liable for all activities under your account.',
+  2174→    },
+  2175→    {
+  2176→      title: '3. Financial Services',
+  2177→      content:
+  2178→        'SigmaPay provides digital wallet, money transfer, bill payment, and investment services. All financial services are subject to applicable financial regulations. Transaction limits may apply based on your verification level. SigmaPay is not a bank and does not provide banking services.',
+  2179→    },
+  2180→    {
+  2181→      title: '4. Transaction Disputes',
+  2182→      content:
+  2183→        'You must report unauthorized transactions within 30 days of the transaction date. SigmaPay will investigate disputes promptly and provide a resolution within 45 business days. Fraudulent claims may result in account suspension.',
+  2184→    },
+  2185→    {
+  2186→      title: '5. Fees & Charges',
+  2187→      content:
+  2188→        'SigmaPay reserves the right to charge fees for certain services. All fees will be clearly displayed before you confirm a transaction. We may update our fee structure with 30 days prior notice. Promotional fee waivers are temporary and subject to terms.',
+  2189→    },
+  2190→    {
+  2191→      title: '6. Prohibited Activities',
+  2192→      content:
+  2193→        'You may not use SigmaPay for illegal activities, money laundering, terrorism financing, fraud, or any unauthorized purpose. Violation of these restrictions will result in immediate account termination and may be reported to law enforcement.',
+  2194→    },
+  2195→    {
+  2196→      title: '7. Limitation of Liability',
+  2197→      content:
+  2198→        'SigmaPay shall not be liable for indirect, incidental, or consequential damages arising from the use of our services. Our total liability shall not exceed the fees paid by you in the 12 months preceding the claim. This limitation applies to the fullest extent permitted by law.',
+  2199→    },
+  2200→    {
+  2201→      title: '8. Modifications',
+  2202→      content:
+  2203→        'We reserve the right to modify these Terms of Service at any time. Material changes will be communicated via in-app notification at least 14 days before taking effect. Continued use after modifications constitutes acceptance of the updated terms.',
+  2204→    },
+  2205→    {
+  2206→      title: '9. Governing Law',
+  2207→      content:
+  2208→        'These Terms of Service are governed by the laws of the Republic of Indonesia. Any disputes shall be resolved through arbitration in Jakarta, Indonesia. You consent to the exclusive jurisdiction of Indonesian courts for any legal proceedings.',
+  2209→    },
+  2210→  ];
+  2211→
+  2212→  return (
+  2213→    <LegalContentWrapper title="Terms of Service">
+  2214→      {sections.map((section, i) => (
+  2215→        <motion.div key={i} variants={fadeUpVariants} custom={i + 2}>
+  2216→          <h2 className="mb-2 text-sm font-bold" style={{ color: 'var(--sp-on-surface)' }}>
+  2217→            {section.title}
+  2218→          </h2>
+  2219→          <p className="text-xs leading-relaxed" style={{ color: 'var(--sp-on-surface-variant)' }}>
+  2220→            {section.content}
+  2221→          </p>
+  2222→        </motion.div>
+  2223→      ))}
+  2224→    </LegalContentWrapper>
+  2225→  );
+  2226→}
+  2227→
+  2228→// ═══════════════════════════════════════════════════════════════════
+  2229→// 9. AUTHENTICATOR SETUP SCREEN
+  2230→// ═══════════════════════════════════════════════════════════════════
+  2231→
+  2232→export function AuthenticatorSetupScreen() {
+  2233→  const goBack = useAppStore((s) => s.goBack);
+  2234→  const [otpValues, setOtpValues] = useState<string[]>(Array(6).fill(''));
+  2235→  const [isVerified, setIsVerified] = useState(false);
+  2236→
+  2237→  const secretCode = 'SIGMA J4K7 M9P2 Q5R8 W1T3 Y6U0';
+  2238→
+  2239→  const handleOtpChange = (index: number, value: string) => {
+  2240→    if (value.length > 1) {
+  2241→      // Handle paste
+  2242→      const digits = value.replace(/\D/g, '').slice(0, 6).split('');
+  2243→      const newValues = [...Array(6).fill('')];
+  2244→      digits.forEach((d, i) => {
+  2245→        if (index + i < 6) newValues[index + i] = d;
+  2246→      });
+  2247→      setOtpValues(newValues);
+  2248→      return;
+  2249→    }
+  2250→    if (!/^\d*$/.test(value)) return;
+  2251→    const newValues = [...otpValues];
+  2252→    newValues[index] = value;
+  2253→    setOtpValues(newValues);
+  2254→
+  2255→    // Auto-focus next
+  2256→    if (value && index < 5) {
+  2257→      const next = document.getElementById(`otp-${index + 1}`);
+  2258→      next?.focus();
+  2259→    }
+  2260→  };
+  2261→
+  2262→  const handleOtpKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
+  2263→    if (e.key === 'Backspace' && !otpValues[index] && index > 0) {
+  2264→      const prev = document.getElementById(`otp-${index - 1}`);
+  2265→      prev?.focus();
+  2266→    }
+  2267→  };
+  2268→
+  2269→  const handleVerify = () => {
+  2270→    const code = otpValues.join('');
+  2271→    if (code.length === 6) {
+  2272→      setIsVerified(true);
+  2273→      toast.success('Authenticator enabled successfully!');
+  2274→    } else {
+  2275→      toast.error('Please enter the 6-digit code');
+  2276→    }
+  2277→  };
+  2278→
+  2279→  const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
+  2280→
+  2281→  return (
+  2282→    <motion.div
+  2283→      className="no-scrollbar flex min-h-dvh flex-col bg-[var(--sp-surface)]"
+  2284→      variants={pageVariants}
+  2285→      initial="initial"
+  2286→      animate="animate"
+  2287→      exit="exit"
+  2288→    >
+  2289→      <ScreenHeader title="Authenticator Setup" onBack={goBack} />
+  2290→
+  2291→      <div className="custom-scrollbar mx-auto max-w-lg flex-1 overflow-y-auto px-4 pb-8 pt-4">
+  2292→        <motion.div
+  2293→          variants={staggerContainer}
+  2294→          initial="hidden"
+  2295→          animate="visible"
+  2296→          className="space-y-6"
+  2297→        >
+  2298→          {!isVerified ? (
+  2299→            <>
+  2300→              {/* QR Code Area */}
+  2301→              <motion.div variants={fadeUpVariants} custom={0}>
+  2302→                <div className="glass-card premium-shadow rounded-2xl p-6 text-center">
+  2303→                  <p className="mb-4 text-sm font-semibold" style={{ color: 'var(--sp-on-surface)' }}>
+  2304→                    Scan QR Code
+  2305→                  </p>
+  2306→                  <div
+  2307→                    className="mx-auto mb-4 flex h-48 w-48 items-center justify-center rounded-2xl"
+  2308→                    style={{ background: 'var(--sp-surface-container-low)' }}
+  2309→                  >
+  2310→                    {/* QR Code placeholder */}
+  2311→                    <div className="relative h-40 w-40">
+  2312→                      {/* Grid pattern to simulate QR */}
+  2313→                      <div className="absolute inset-0 grid grid-cols-8 grid-rows-8 gap-0.5">
+  2314→                        {Array.from({ length: 64 }).map((_, i) => {
+  2315→                          const row = Math.floor(i / 8);
+  2316→                          const col = i % 8;
+  2317→                          const isCorner =
+  2318→                            (row < 3 && col < 3) ||
+  2319→                            (row < 3 && col > 4) ||
+  2320→                            (row > 4 && col < 3);
+  2321→                          const isFilled = isCorner || Math.random() > 0.45;
+  2322→                          return (
+  2323→                            <div
+  2324→                              key={i}
+  2325→                              className="rounded-sm"
+  2326→                              style={{
+  2327→                                backgroundColor: isFilled
+  2328→                                  ? 'var(--sp-on-surface)'
+  2329→                                  : 'transparent',
+  2330→                              }}
+  2331→                            />
+  2332→                          );
+  2333→                        })}
+  2334→                      </div>
+  2335→                    </div>
+  2336→                  </div>
+  2337→                  <p className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>
+  2338→                    Open your authenticator app (Google Authenticator or Authy) and scan this QR code.
+  2339→                  </p>
+  2340→                </div>
+  2341→              </motion.div>
+  2342→
+  2343→              {/* Manual Entry */}
+  2344→              <motion.div variants={fadeUpVariants} custom={1}>
+  2345→                <div className="glass-card rounded-2xl p-4">
+  2346→                  <p className="mb-2 text-xs font-semibold" style={{ color: 'var(--sp-on-surface)' }}>
+  2347→                    Can&apos;t scan? Enter this code manually:
+  2348→                  </p>
+  2349→                  <div
+  2350→                    className="flex items-center gap-2 rounded-xl p-3"
+  2351→                    style={{ background: 'var(--sp-surface-container-low)' }}
+  2352→                  >
+  2353→                    <code
+  2354→                      className="flex-1 text-center text-sm font-mono font-bold tracking-wider"
+  2355→                      style={{ color: 'var(--sp-on-surface)' }}
+  2356→                    >
+  2357→                      {secretCode}
+  2358→                    </code>
+  2359→                    <button
+  2360→                      onClick={() => {
+  2361→                        navigator.clipboard?.writeText(secretCode);
+  2362→                        toast.success('Code copied to clipboard');
+  2363→                      }}
+  2364→                      className="touch-feedback flex h-8 w-8 items-center justify-center rounded-lg"
+  2365→                      style={{ background: 'var(--sp-surface-container)' }}
+  2366→                      aria-label="Copy code"
+  2367→                    >
+  2368→                      <span className="ms" style={{ fontSize: 16, color: 'var(--sp-primary)' }}>content_copy</span>
+  2369→                    </button>
+  2370→                  </div>
+  2371→                </div>
+  2372→              </motion.div>
+  2373→
+  2374→              {/* Verification Input */}
+  2375→              <motion.div variants={fadeUpVariants} custom={2}>
+  2376→                <div className="glass-card rounded-2xl p-6 text-center">
+  2377→                  <p className="mb-1 text-sm font-semibold" style={{ color: 'var(--sp-on-surface)' }}>
+  2378→                    Enter Verification Code
+  2379→                  </p>
+  2380→                  <p className="mb-4 text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>
+  2381→                    Enter the 6-digit code from your authenticator app
+  2382→                  </p>
+  2383→
+  2384→                  <div className="flex justify-center gap-2 mb-6">
+  2385→                    {otpValues.map((val, i) => (
+  2386→                      <input
+  2387→                        key={i}
+  2388→                        id={`otp-${i}`}
+  2389→                        ref={(el) => { inputRefs.current[i] = el; }}
+  2390→                        type="text"
+  2391→                        inputMode="numeric"
+  2392→                        maxLength={1}
+  2393→                        value={val}
+  2394→                        onChange={(e) => handleOtpChange(i, e.target.value)}
+  2395→                        onKeyDown={(e) => handleOtpKeyDown(i, e)}
+  2396→                        className="h-12 w-11 rounded-xl text-center text-lg font-bold outline-none transition-shadow focus:ring-2"
+  2397→                        style={{
+  2398→                          backgroundColor: 'var(--sp-surface-container-low)',
+  2399→                          color: 'var(--sp-on-surface)',
+  2400→                          ringColor: 'var(--sp-primary)',
+  2401→                        }}
+  2402→                      />
+  2403→                    ))}
+  2404→                  </div>
+  2405→
+  2406→                  <button
+  2407→                    onClick={handleVerify}
+  2408→                    className="touch-feedback w-full rounded-2xl px-4 py-3.5 text-sm font-semibold text-white"
+  2409→                    style={{ backgroundColor: 'var(--sp-primary)' }}
+  2410→                  >
+  2411→                    Verify & Enable
+  2412→                  </button>
+  2413→                </div>
+  2414→              </motion.div>
+  2415→            </>
+  2416→          ) : (
+  2417→            /* Success State */
+  2418→            <motion.div
+  2419→              initial={{ scale: 0.9, opacity: 0 }}
+  2420→              animate={{ scale: 1, opacity: 1 }}
+  2421→              className="flex flex-1 flex-col items-center justify-center py-12"
+  2422→            >
+  2423→              <motion.div
+  2424→                initial={{ scale: 0 }}
+  2425→                animate={{ scale: 1 }}
+  2426→                transition={{ type: 'spring', stiffness: 200, damping: 15, delay: 0.2 }}
+  2427→                className="mb-4 flex h-24 w-24 items-center justify-center rounded-full"
+  2428→                style={{ background: 'linear-gradient(135deg, var(--sp-secondary), var(--sp-secondary-container))' }}
+  2429→              >
+  2430→                <span className="ms ms-filled text-white" style={{ fontSize: 48 }}>
+  2431→                  check_circle
+  2432→                </span>
+  2433→              </motion.div>
+  2434→              <motion.h2
+  2435→                initial={{ opacity: 0, y: 20 }}
+  2436→                animate={{ opacity: 1, y: 0 }}
+  2437→                transition={{ delay: 0.4 }}
+  2438→                className="text-xl font-bold"
+  2439→                style={{ color: 'var(--sp-on-surface)' }}
+  2440→              >
+  2441→                Authenticator Enabled!
+  2442→              </motion.h2>
+  2443→              <motion.p
+  2444→                initial={{ opacity: 0, y: 20 }}
+  2445→                animate={{ opacity: 1, y: 0 }}
+  2446→                transition={{ delay: 0.5 }}
+  2447→                className="mt-2 max-w-xs text-center text-sm leading-relaxed"
+  2448→                style={{ color: 'var(--sp-on-surface-variant)' }}
+  2449→              >
+  2450→                Your account is now protected with two-factor authentication using your authenticator app.
+  2451→              </motion.p>
+  2452→              <motion.div
+  2453→                initial={{ opacity: 0 }}
+  2454→                animate={{ opacity: 1 }}
+  2455→                transition={{ delay: 0.7 }}
+  2456→                className="mt-8 w-full max-w-xs"
+  2457→              >
+  2458→                <button
+  2459→                  onClick={goBack}
+  2460→                  className="touch-feedback w-full rounded-2xl px-4 py-3.5 text-sm font-semibold"
+  2461→                  style={{ backgroundColor: 'var(--sp-surface-container)', color: 'var(--sp-on-surface)' }}
+  2462→                >
+  2463→                  Back to Security
+  2464→                </button>
+  2465→              </motion.div>
+  2466→            </motion.div>
+  2467→          )}
+  2468→        </motion.div>
+  2469→      </div>
+  2470→    </motion.div>
+  2471→  );
+  2472→}

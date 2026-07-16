@@ -1,0 +1,2002 @@
+     1→'use client';
+     2→
+     3→import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+     4→import { motion, AnimatePresence } from 'framer-motion';
+     5→import { toast } from 'sonner';
+     6→import { useAppStore } from '@/store/useAppStore';
+     7→import {
+     8→  markNotificationRead,
+     9→  markAllNotificationsRead,
+    10→  formatCurrency,
+    11→  logoutUser,
+    12→} from '@/services/firebase';
+    13→import type { AppScreen, ChatMessage, Notification as AppNotification } from '@/types';
+    14→
+    15→// ─── Animation Variants ──────────────────────────────────────────────
+    16→
+    17→const pageVariants = {
+    18→  initial: { opacity: 0, x: 40 },
+    19→  animate: { opacity: 1, x: 0, transition: { duration: 0.35, ease: [0.16, 1, 0.3, 1] } },
+    20→  exit: { opacity: 0, x: -40, transition: { duration: 0.25, ease: [0.4, 0, 1, 1] } },
+    21→};
+    22→
+    23→const fadeUpVariants = {
+    24→  hidden: { opacity: 0, y: 20 },
+    25→  animate: (i: number) => ({
+    26→    opacity: 1,
+    27→    y: 0,
+    28→    transition: { duration: 0.45, delay: i * 0.06, ease: [0.16, 1, 0.3, 1] },
+    29→  }),
+    30→};
+    31→
+    32→const staggerContainer = {
+    33→  hidden: {},
+    34→  visible: { transition: { staggerChildren: 0.05 } },
+    35→};
+    36→
+    37→const scaleIn = {
+    38→  hidden: { opacity: 0, scale: 0.92 },
+    39→  visible: { opacity: 1, scale: 1, transition: { duration: 0.35, ease: [0.16, 1, 0.3, 1] } },
+    40→};
+    41→
+    42→const slideInRight = {
+    43→  hidden: { opacity: 0, x: 30 },
+    44→  visible: { opacity: 1, x: 0, transition: { duration: 0.3, ease: [0.16, 1, 0.3, 1] } },
+    45→};
+    46→
+    47→// ─── Helpers ─────────────────────────────────────────────────────────
+    48→
+    49→function relativeTime(dateStr: string): string {
+    50→  const d = new Date(dateStr);
+    51→  const now = new Date();
+    52→  const diffMs = now.getTime() - d.getTime();
+    53→  const diffMins = Math.floor(diffMs / 60000);
+    54→  if (diffMins < 1) return 'Just now';
+    55→  if (diffMins < 60) return `${diffMins}m ago`;
+    56→  const diffHours = Math.floor(diffMins / 60);
+    57→  if (diffHours < 24) return `${diffHours}h ago`;
+    58→  const diffDays = Math.floor(diffHours / 24);
+    59→  if (diffDays < 7) return `${diffDays}d ago`;
+    60→  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    61→}
+    62→
+    63→function getNotifIcon(type: AppNotification['type']): { icon: string; bg: string; color: string } {
+    64→  switch (type) {
+    65→    case 'transfer':
+    66→      return { icon: 'swap_horiz', bg: 'bg-emerald-100 dark:bg-emerald-900/40', color: 'text-emerald-600 dark:text-emerald-400' };
+    67→    case 'payment':
+    68→      return { icon: 'receipt_long', bg: 'bg-orange-100 dark:bg-orange-900/40', color: 'text-orange-600 dark:text-orange-400' };
+    69→    case 'topup':
+    70→      return { icon: 'add_circle', bg: 'bg-sky-100 dark:bg-sky-900/40', color: 'text-sky-600 dark:text-sky-400' };
+    71→    case 'promo':
+    72→      return { icon: 'local_offer', bg: 'bg-amber-100 dark:bg-amber-900/40', color: 'text-amber-600 dark:text-amber-400' };
+    73→    case 'investment':
+    74→      return { icon: 'trending_up', bg: 'bg-teal-100 dark:bg-teal-900/40', color: 'text-teal-600 dark:text-teal-400' };
+    75→    case 'security':
+    76→      return { icon: 'shield', bg: 'bg-red-100 dark:bg-red-900/40', color: 'text-red-600 dark:text-red-400' };
+    77→    case 'ai_suggestion':
+    78→      return { icon: 'psychology', bg: 'bg-purple-100 dark:bg-purple-900/40', color: 'text-purple-600 dark:text-purple-400' };
+    79→    default:
+    80→      return { icon: 'notifications', bg: 'bg-gray-100 dark:bg-gray-800', color: 'text-gray-600 dark:text-gray-400' };
+    81→  }
+    82→}
+    83→
+    84→function SigmaIcon({ size = 20, className = '' }: { size?: number; className?: string }) {
+    85→  return (
+    86→    <svg width={size} height={size} viewBox="0 0 100 100" fill="none" className={className}>
+    87→      <path
+    88→        d="M25 15 L75 15 L50 50 L75 85 L25 85 L50 50 Z"
+    89→        stroke="currentColor"
+    90→        strokeWidth="6"
+    91→        strokeLinecap="round"
+    92→        strokeLinejoin="round"
+    93→        fill="none"
+    94→      />
+    95→    </svg>
+    96→  );
+    97→}
+    98→
+    99→// ─── Shared Sub-Components ──────────────────────────────────────────
+   100→
+   101→function ScreenHeader({
+   102→  title,
+   103→  onBack,
+   104→  rightAction,
+   105→}: {
+   106→  title: string;
+   107→  onBack: () => void;
+   108→  rightAction?: React.ReactNode;
+   109→}) {
+   110→  return (
+   111→    <header className="sticky top-0 z-30 glass px-4 pb-3 pt-3">
+   112→      <div className="flex items-center gap-3">
+   113→        <button
+   114→          onClick={onBack}
+   115→          className="flex h-10 w-10 items-center justify-center rounded-full touch-feedback"
+   116→          style={{ background: 'var(--sp-surface-container)' }}
+   117→          aria-label="Go back"
+   118→        >
+   119→          <span className="ms" style={{ color: 'var(--sp-on-surface)' }}>arrow_back</span>
+   120→        </button>
+   121→        <h1 className="flex-1 text-lg font-bold" style={{ color: 'var(--sp-on-surface)' }}>
+   122→          {title}
+   123→        </h1>
+   124→        {rightAction}
+   125→      </div>
+   126→    </header>
+   127→  );
+   128→}
+   129→
+   130→function MenuSection({ title, children }: { title: string; children: React.ReactNode }) {
+   131→  return (
+   132→    <motion.div variants={fadeUpVariants} initial="hidden" animate="visible" className="mb-2">
+   133→      <p
+   134→        className="mb-1.5 px-1 text-xs font-semibold uppercase tracking-wider"
+   135→        style={{ color: 'var(--sp-on-surface-variant)' }}
+   136→      >
+   137→        {title}
+   138→      </p>
+   139→      <div className="glass-card standard-shadow overflow-hidden rounded-2xl">
+   140→        {children}
+   141→      </div>
+   142→    </motion.div>
+   143→  );
+   144→}
+   145→
+   146→function MenuItem({
+   147→  icon,
+   148→  label,
+   149→  trailing,
+   150→  onClick,
+   151→  danger,
+   152→}: {
+   153→  icon: string;
+   154→  label: string;
+   155→  trailing?: React.ReactNode;
+   156→  onClick?: () => void;
+   157→  danger?: boolean;
+   158→}) {
+   159→  return (
+   160→    <button
+   161→      onClick={onClick}
+   162→      className="touch-feedback flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-[var(--sp-surface-container-low)]"
+   163→      style={danger ? { color: 'var(--sp-error)' } : { color: 'var(--sp-on-surface)' }}
+   164→    >
+   165→      <span
+   166→        className={`ms ${danger ? 'ms-filled' : ''}`}
+   167→        style={danger ? { color: 'var(--sp-error)' } : { color: 'var(--sp-on-surface-variant)' }}
+   168→      >
+   169→        {icon}
+   170→      </span>
+   171→      <span className="flex-1 text-sm font-medium">{label}</span>
+   172→      {trailing || (
+   173→        <span className="ms text-[var(--sp-outline)]" style={{ fontSize: 18 }}>
+   174→          chevron_right
+   175→        </span>
+   176→      )}
+   177→    </button>
+   178→  );
+   179→}
+   180→
+   181→function ToggleItem({
+   182→  icon,
+   183→  label,
+   184→  checked,
+   185→  onChange,
+   186→  description,
+   187→}: {
+   188→  icon: string;
+   189→  label: string;
+   190→  checked: boolean;
+   191→  onChange: (v: boolean) => void;
+   192→  description?: string;
+   193→}) {
+   194→  return (
+   195→    <div className="flex items-center gap-3 px-4 py-3.5">
+   196→      <span className="ms" style={{ color: 'var(--sp-on-surface-variant)' }}>
+   197→        {icon}
+   198→      </span>
+   199→      <div className="flex-1 min-w-0">
+   200→        <p className="text-sm font-medium" style={{ color: 'var(--sp-on-surface)' }}>
+   201→          {label}
+   202→        </p>
+   203→        {description && (
+   204→          <p className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>
+   205→            {description}
+   206→          </p>
+   207→        )}
+   208→      </div>
+   209→      <button
+   210→        role="switch"
+   211→        aria-checked={checked}
+   212→        onClick={() => onChange(!checked)}
+   213→        className="touch-feedback relative h-7 w-12 shrink-0 rounded-full transition-colors duration-200"
+   214→        style={{
+   215→          backgroundColor: checked ? 'var(--sp-primary)' : 'var(--sp-outline-variant)',
+   216→        }}
+   217→      >
+   218→        <motion.div
+   219→          className="absolute top-0.5 h-6 w-6 rounded-full bg-white shadow-sm"
+   220→          animate={{ left: checked ? 22 : 2 }}
+   221→          transition={{ type: 'spring', stiffness: 500, damping: 30 }}
+   222→        />
+   223→      </button>
+   224→    </div>
+   225→  );
+   226→}
+   227→
+   228→// ═══════════════════════════════════════════════════════════════════
+   229→// 1. PROFILE SCREEN
+   230→// ═══════════════════════════════════════════════════════════════════
+   231→
+   232→export function ProfileScreen() {
+   233→  const currentUser = useAppStore((s) => s.currentUser);
+   234→  const setScreen = useAppStore((s) => s.setScreen);
+   235→  const isDarkMode = useAppStore((s) => s.isDarkMode);
+   236→  const toggleDarkMode = useAppStore((s) => s.toggleDarkMode);
+   237→  const [isLoggingOut, setIsLoggingOut] = useState(false);
+   238→
+   239→  const handleLogout = async () => {
+   240→    setIsLoggingOut(true);
+   241→    try {
+   242→      await logoutUser();
+   243→      setScreen('auth-entry');
+   244→    } catch {
+   245→      toast.error('Failed to log out');
+   246→    } finally {
+   247→      setIsLoggingOut(false);
+   248→    }
+   249→  };
+   250→
+   251→  const kycBadge = useMemo(() => {
+   252→    switch (currentUser?.kycStatus) {
+   253→      case 'verified':
+   254→        return { label: 'Verified', bg: 'bg-emerald-100 dark:bg-emerald-900/40', color: 'text-emerald-700 dark:text-emerald-300', icon: 'verified' };
+   255→      case 'pending':
+   256→        return { label: 'Pending', bg: 'bg-amber-100 dark:bg-amber-900/40', color: 'text-amber-700 dark:text-amber-300', icon: 'schedule' };
+   257→      default:
+   258→        return { label: 'Not Verified', bg: 'bg-gray-100 dark:bg-gray-800', color: 'text-gray-500 dark:text-gray-400', icon: 'error_outline' };
+   259→    }
+   260→  }, [currentUser?.kycStatus]);
+   261→
+   262→  const initials = currentUser?.fullName
+   263→    ?.split(' ')
+   264→    .map((n) => n[0])
+   265→    .join('')
+   266→    .slice(0, 2)
+   267→    .toUpperCase() ?? '?';
+   268→
+   269→  return (
+   270→    <motion.div
+   271→      className="no-scrollbar min-h-dvh bg-[var(--sp-surface)]"
+   272→      variants={pageVariants}
+   273→      initial="initial"
+   274→      animate="animate"
+   275→      exit="exit"
+   276→    >
+   277→      {/* Header */}
+   278→      <header className="sticky top-0 z-30 glass px-4 pb-3 pt-3">
+   279→        <div className="flex items-center justify-center">
+   280→          <h1 className="text-lg font-bold" style={{ color: 'var(--sp-on-surface)' }}>
+   281→            Profile
+   282→          </h1>
+   283→        </div>
+   284→      </header>
+   285→
+   286→      <div className="custom-scrollbar mx-auto max-w-lg overflow-y-auto px-4 pb-8 pt-4" style={{ maxHeight: 'calc(100dvh - 56px)' }}>
+   287→        <motion.div
+   288→          variants={staggerContainer}
+   289→          initial="hidden"
+   290→          animate="visible"
+   291→          className="space-y-4"
+   292→        >
+   293→          {/* Avatar & Info Card */}
+   294→          <motion.div variants={fadeUpVariants} custom={0}>
+   295→            <div className="glass-card premium-shadow rounded-2xl p-6 text-center">
+   296→              <div className="relative mx-auto mb-4 h-24 w-24">
+   297→                {currentUser?.avatarUrl ? (
+   298→                  <img
+   299→                    src={currentUser.avatarUrl}
+   300→                    alt={currentUser.fullName}
+   301→                    className="h-24 w-24 rounded-full object-cover"
+   302→                    style={{ border: '3px solid var(--sp-primary-container)' }}
+   303→                  />
+   304→                ) : (
+   305→                  <div
+   306→                    className="flex h-24 w-24 items-center justify-center rounded-full text-2xl font-bold text-white"
+   307→                    style={{ background: 'linear-gradient(135deg, var(--sp-primary), var(--sp-primary-container))' }}
+   308→                  >
+   309→                    {initials}
+   310→                  </div>
+   311→                )}
+   312→                <button
+   313→                  onClick={() => setScreen('settings')}
+   314→                  className="absolute bottom-0 right-0 flex h-9 w-9 items-center justify-center rounded-full bg-white shadow-lg touch-feedback dark:bg-[var(--sp-surface-container-high)]"
+   315→                  aria-label="Edit profile"
+   316→                >
+   317→                  <span className="ms ms-filled" style={{ fontSize: 18, color: 'var(--sp-primary)' }}>
+   318→                    edit
+   319→                  </span>
+   320→                </button>
+   321→              </div>
+   322→
+   323→              <h2 className="text-lg font-bold" style={{ color: 'var(--sp-on-surface)' }}>
+   324→                {currentUser?.fullName || 'Unknown User'}
+   325→              </h2>
+   326→              <p className="mt-1 text-sm" style={{ color: 'var(--sp-on-surface-variant)' }}>
+   327→                {currentUser?.email}
+   328→              </p>
+   329→              <p className="mt-0.5 text-sm" style={{ color: 'var(--sp-on-surface-variant)' }}>
+   330→                {currentUser?.phone}
+   331→              </p>
+   332→
+   333→              {/* KYC Badge */}
+   334→              <div className="mt-3 flex justify-center">
+   335→                <span
+   336→                  className={`ms-filled inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${kycBadge.bg} ${kycBadge.color}`}
+   337→                >
+   338→                  <span className="ms" style={{ fontSize: 14 }}>{kycBadge.icon}</span>
+   339→                  {kycBadge.label}
+   340→                </span>
+   341→              </div>
+   342→            </div>
+   343→          </motion.div>
+   344→
+   345→          {/* Account Section */}
+   346→          <MenuSection title="Account">
+   347→            <div className="divide-y divide-[var(--sp-outline-variant)]">
+   348→              <MenuItem icon="person" label="Personal Data" onClick={() => setScreen('settings')} />
+   349→              <MenuItem icon="badge" label="KYC Verification" onClick={() => setScreen('kyc')} trailing={
+   350→                <span className={`text-xs font-semibold ${kycBadge.color}`}>
+   351→                  {kycBadge.label}
+   352→                </span>
+   353→              } />
+   354→              <MenuItem icon="location_on" label="Address" />
+   355→              <MenuItem icon="phone" label="Phone" trailing={
+   356→                <span className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>
+   357→                  {currentUser?.phone}
+   358→                </span>
+   359→              } />
+   360→            </div>
+   361→          </MenuSection>
+   362→
+   363→          {/* Finance Section */}
+   364→          <MenuSection title="Finance">
+   365→            <div className="divide-y divide-[var(--sp-outline-variant)]">
+   366→              <MenuItem icon="credit_card" label="Payment Methods" />
+   367→              <MenuItem icon="account_balance" label="Bank Accounts" />
+   368→            </div>
+   369→          </MenuSection>
+   370→
+   371→          {/* Preferences Section */}
+   372→          <MenuSection title="Preferences">
+   373→            <div className="divide-y divide-[var(--sp-outline-variant)]">
+   374→              <MenuItem icon="language" label="Language" trailing={
+   375→                <span className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>English</span>
+   376→              } />
+   377→              <div className="flex items-center gap-3 px-4 py-3.5">
+   378→                <span className="ms" style={{ color: 'var(--sp-on-surface-variant)' }}>
+   379→                  {isDarkMode ? 'dark_mode' : 'light_mode'}
+   380→                </span>
+   381→                <span className="flex-1 text-sm font-medium" style={{ color: 'var(--sp-on-surface)' }}>
+   382→                  Theme
+   383→                </span>
+   384→                <button
+   385→                  onClick={toggleDarkMode}
+   386→                  className="touch-feedback relative h-7 w-12 shrink-0 rounded-full transition-colors duration-200"
+   387→                  style={{
+   388→                    backgroundColor: isDarkMode ? 'var(--sp-primary)' : 'var(--sp-outline-variant)',
+   389→                  }}
+   390→                >
+   391→                  <motion.div
+   392→                    className="absolute top-0.5 h-6 w-6 rounded-full bg-white shadow-sm"
+   393→                    animate={{ left: isDarkMode ? 22 : 2 }}
+   394→                    transition={{ type: 'spring', stiffness: 500, damping: 30 }}
+   395→                  />
+   396→                </button>
+   397→              </div>
+   398→            </div>
+   399→          </MenuSection>
+   400→
+   401→          {/* Security Section */}
+   402→          <MenuSection title="Security">
+   403→            <div className="divide-y divide-[var(--sp-outline-variant)]">
+   404→              <MenuItem icon="shield" label="Security Settings" onClick={() => setScreen('security')} />
+   405→              <MenuItem icon="lock" label="Change PIN" />
+   406→              <MenuItem icon="fingerprint" label="Biometrics" />
+   407→            </div>
+   408→          </MenuSection>
+   409→
+   410→          {/* About Section */}
+   411→          <MenuSection title="About">
+   412→            <div className="divide-y divide-[var(--sp-outline-variant)]">
+   413→              <MenuItem icon="privacy_tip" label="Privacy Policy" onClick={() => setScreen('privacy-policy')} />
+   414→              <MenuItem icon="description" label="Terms of Service" onClick={() => setScreen('terms-of-service')} />
+   415→            </div>
+   416→          </MenuSection>
+   417→
+   418→          {/* Log Out Button */}
+   419→          <motion.div variants={fadeUpVariants} custom={7}>
+   420→            <button
+   421→              onClick={handleLogout}
+   422→              disabled={isLoggingOut}
+   423→              className="touch-feedback glass-card standard-shadow flex w-full items-center justify-center gap-2 rounded-2xl px-4 py-3.5 text-sm font-semibold transition-opacity disabled:opacity-50"
+   424→              style={{ color: 'var(--sp-error)' }}
+   425→            >
+   426→              <span className="ms ms-filled">{isLoggingOut ? 'progress_activity' : 'logout'}</span>
+   427→              {isLoggingOut ? 'Logging out...' : 'Log Out'}
+   428→            </button>
+   429→          </motion.div>
+   430→
+   431→          {/* Delete Account */}
+   432→          <motion.div variants={fadeUpVariants} custom={8}>
+   433→            <button
+   434→              className="touch-feedback mx-auto block text-xs font-medium underline decoration-current/30 underline-offset-2"
+   435→              style={{ color: 'var(--sp-on-surface-variant)' }}
+   436→            >
+   437→              Delete Account
+   438→            </button>
+   439→          </motion.div>
+   440→        </motion.div>
+   441→      </div>
+   442→    </motion.div>
+   443→  );
+   444→}
+   445→
+   446→// ═══════════════════════════════════════════════════════════════════
+   447→// 2. SETTINGS SCREEN
+   448→// ═══════════════════════════════════════════════════════════════════
+   449→
+   450→export function SettingsScreen() {
+   451→  const goBack = useAppStore((s) => s.goBack);
+   452→  const isDarkMode = useAppStore((s) => s.isDarkMode);
+   453→  const toggleDarkMode = useAppStore((s) => s.toggleDarkMode);
+   454→
+   455→  const [darkMode, setDarkMode] = useState(isDarkMode);
+   456→  const [pushNotifs, setPushNotifs] = useState(true);
+   457→  const [emailNotifs, setEmailNotifs] = useState(true);
+   458→  const [biometricLogin, setBiometricLogin] = useState(false);
+   459→  const [language, setLanguage] = useState<'ID' | 'EN'>('EN');
+   460→  const [currency, setCurrency] = useState<'IDR' | 'USD'>('IDR');
+   461→  const [themeColor, setThemeColor] = useState(0);
+   462→
+   463→  const handleDarkToggle = (v: boolean) => {
+   464→    setDarkMode(v);
+   465→    toggleDarkMode();
+   466→  };
+   467→
+   468→  const themeColors = [
+   469→    { label: 'Blue', value: '#0040df' },
+   470→    { label: 'Purple', value: '#632ecd' },
+   471→    { label: 'Teal', value: '#006c4f' },
+   472→    { label: 'Red', value: '#ba1a1a' },
+   473→  ];
+   474→
+   475→  return (
+   476→    <motion.div
+   477→      className="no-scrollbar min-h-dvh bg-[var(--sp-surface)]"
+   478→      variants={pageVariants}
+   479→      initial="initial"
+   480→      animate="animate"
+   481→      exit="exit"
+   482→    >
+   483→      <ScreenHeader title="Settings" onBack={goBack} />
+   484→
+   485→      <div className="custom-scrollbar mx-auto max-w-lg overflow-y-auto px-4 pb-8 pt-2" style={{ maxHeight: 'calc(100dvh - 56px)' }}>
+   486→        <motion.div
+   487→          variants={staggerContainer}
+   488→          initial="hidden"
+   489→          animate="visible"
+   490→          className="space-y-4"
+   491→        >
+   492→          {/* Toggles */}
+   493→          <MenuSection title="Notifications & Security">
+   494→            <div className="divide-y divide-[var(--sp-outline-variant)]">
+   495→              <ToggleItem icon="dark_mode" label="Dark Mode" checked={darkMode} onChange={handleDarkToggle} />
+   496→              <ToggleItem icon="notifications_active" label="Push Notifications" checked={pushNotifs} onChange={setPushNotifs} />
+   497→              <ToggleItem icon="mail" label="Email Notifications" checked={emailNotifs} onChange={setEmailNotifs} />
+   498→              <ToggleItem icon="fingerprint" label="Biometric Login" checked={biometricLogin} onChange={setBiometricLogin} />
+   499→            </div>
+   500→          </MenuSection>
+   501→
+   502→          {/* Selections */}
+   503→          <MenuSection title="Preferences">
+   504→            <div className="divide-y divide-[var(--sp-outline-variant)]">
+   505→              {/* Language */}
+   506→              <div className="flex items-center gap-3 px-4 py-3.5">
+   507→                <span className="ms" style={{ color: 'var(--sp-on-surface-variant)' }}>language</span>
+   508→                <span className="flex-1 text-sm font-medium" style={{ color: 'var(--sp-on-surface)' }}>Language</span>
+   509→                <div className="flex overflow-hidden rounded-lg" style={{ background: 'var(--sp-surface-container)' }}>
+   510→                  {(['EN', 'ID'] as const).map((lang) => (
+   511→                    <button
+   512→                      key={lang}
+   513→                      onClick={() => setLanguage(lang)}
+   514→                      className={`touch-feedback px-3 py-1 text-xs font-semibold transition-all duration-200 ${language === lang ? 'rounded-lg text-white shadow-sm' : ''}`}
+   515→                      style={
+   516→                        language === lang
+   517→                          ? { backgroundColor: 'var(--sp-primary)', color: 'var(--sp-on-primary)' }
+   518→                          : { color: 'var(--sp-on-surface-variant)' }
+   519→                      }
+   520→                    >
+   521→                      {lang}
+   522→                    </button>
+   523→                  ))}
+   524→                </div>
+   525→              </div>
+   526→              {/* Currency */}
+   527→              <div className="flex items-center gap-3 px-4 py-3.5">
+   528→                <span className="ms" style={{ color: 'var(--sp-on-surface-variant)' }}>currency_exchange</span>
+   529→                <span className="flex-1 text-sm font-medium" style={{ color: 'var(--sp-on-surface)' }}>Currency</span>
+   530→                <div className="flex overflow-hidden rounded-lg" style={{ background: 'var(--sp-surface-container)' }}>
+   531→                  {(['IDR', 'USD'] as const).map((cur) => (
+   532→                    <button
+   533→                      key={cur}
+   534→                      onClick={() => setCurrency(cur)}
+   535→                      className={`touch-feedback px-3 py-1 text-xs font-semibold transition-all duration-200 ${currency === cur ? 'rounded-lg text-white shadow-sm' : ''}`}
+   536→                      style={
+   537→                        currency === cur
+   538→                          ? { backgroundColor: 'var(--sp-primary)', color: 'var(--sp-on-primary)' }
+   539→                          : { color: 'var(--sp-on-surface-variant)' }
+   540→                      }
+   541→                    >
+   542→                      {cur}
+   543→                    </button>
+   544→                  ))}
+   545→                </div>
+   546→              </div>
+   547→              {/* Theme Color */}
+   548→              <div className="flex items-center gap-3 px-4 py-3.5">
+   549→                <span className="ms" style={{ color: 'var(--sp-on-surface-variant)' }}>palette</span>
+   550→                <span className="flex-1 text-sm font-medium" style={{ color: 'var(--sp-on-surface)' }}>Theme Color</span>
+   551→                <div className="flex gap-2">
+   552→                  {themeColors.map((c, i) => (
+   553→                    <button
+   554→                      key={c.label}
+   555→                      onClick={() => setThemeColor(i)}
+   556→                      className={`touch-feedback h-7 w-7 rounded-full transition-transform ${themeColor === i ? 'scale-110 ring-2 ring-offset-2' : ''}`}
+   557→                      style={{
+   558→                        backgroundColor: c.value,
+   559→                        ringColor: c.value,
+   560→                        ...(themeColor === i ? { boxShadow: `0 0 0 2px var(--sp-surface), 0 0 0 4px ${c.value}` } : {}),
+   561→                      }}
+   562→                      aria-label={c.label}
+   563→                    />
+   564→                  ))}
+   565→                </div>
+   566→              </div>
+   567→            </div>
+   568→          </MenuSection>
+   569→
+   570→          {/* Data */}
+   571→          <MenuSection title="Data">
+   572→            <div className="divide-y divide-[var(--sp-outline-variant)]">
+   573→              <MenuItem icon="download" label="Export Data" onClick={() => toast.success('Data export started')} />
+   574→              <MenuItem
+   575→                icon="delete_sweep"
+   576→                label="Clear Cache"
+   577→                onClick={() => {
+   578→                  toast.success('Cache cleared');
+   579→                }}
+   580→              />
+   581→            </div>
+   582→          </MenuSection>
+   583→
+   584→          {/* About */}
+   585→          <MenuSection title="About">
+   586→            <div className="divide-y divide-[var(--sp-outline-variant)]">
+   587→              <div className="flex items-center gap-3 px-4 py-3.5">
+   588→                <span className="ms" style={{ color: 'var(--sp-on-surface-variant)' }}>info</span>
+   589→                <span className="flex-1 text-sm font-medium" style={{ color: 'var(--sp-on-surface)' }}>App Version</span>
+   590→                <span className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>v2.4.1</span>
+   591→              </div>
+   592→              <MenuItem icon="star_rate" label="Rate App" onClick={() => toast.info('Redirecting to store...')} />
+   593→            </div>
+   594→          </MenuSection>
+   595→        </motion.div>
+   596→      </div>
+   597→    </motion.div>
+   598→  );
+   599→}
+   600→
+   601→// ═══════════════════════════════════════════════════════════════════
+   602→// 3. SECURITY SCREEN
+   603→// ═══════════════════════════════════════════════════════════════════
+   604→
+   605→const MOCK_DEVICES = [
+   606→  { id: '1', name: 'iPhone 15 Pro', type: 'Mobile', lastActive: 'Active now', icon: 'phone_iphone', isCurrent: true },
+   607→  { id: '2', name: 'MacBook Pro', type: 'Desktop', lastActive: '2h ago', icon: 'laptop_mac', isCurrent: false },
+   608→  { id: '3', name: 'iPad Air', type: 'Tablet', lastActive: '3d ago', icon: 'tablet_mac', isCurrent: false },
+   609→];
+   610→
+   611→const MOCK_ACTIVITY = [
+   612→  { id: '1', action: 'Login from iPhone 15 Pro', time: 'Today, 09:30', icon: 'login', type: 'success' },
+   613→  { id: '2', action: 'Password changed', time: 'Yesterday, 14:22', icon: 'key', type: 'success' },
+   614→  { id: '3', action: 'Login attempt from unknown device', time: '3 days ago', icon: 'warning', type: 'warning' },
+   615→  { id: '4', action: 'Biometric enabled', time: '1 week ago', icon: 'fingerprint', type: 'success' },
+   616→  { id: '5', action: 'Account recovery initiated', time: '2 weeks ago', icon: 'help', type: 'info' },
+   617→];
+   618→
+   619→export function SecurityScreen() {
+   620→  const goBack = useAppStore((s) => s.goBack);
+   621→  const setScreen = useAppStore((s) => s.setScreen);
+   622→
+   623→  const [twoFA, setTwoFA] = useState(true);
+   624→  const [biometric, setBiometric] = useState(true);
+   625→  const [faceID, setFaceID] = useState(false);
+   626→  const [trustedDevice, setTrustedDevice] = useState(true);
+   627→  const [showDevices, setShowDevices] = useState(false);
+   628→  const [showActivity, setShowActivity] = useState(false);
+   629→  const [isFrozen, setIsFrozen] = useState(false);
+   630→
+   631→  const enabledCount = [twoFA, biometric, faceID, trustedDevice].filter(Boolean).length;
+   632→  const score = Math.round((enabledCount / 4) * 100);
+   633→
+   634→  const scoreColor = score >= 75 ? '#006c4f' : score >= 50 ? '#e67e00' : '#ba1a1a';
+   635→  const scoreLabel = score >= 75 ? 'Strong' : score >= 50 ? 'Moderate' : 'Weak';
+   636→
+   637→  const circumference = 2 * Math.PI * 54;
+   638→  const strokeDashoffset = circumference - (score / 100) * circumference;
+   639→
+   640→  return (
+   641→    <motion.div
+   642→      className="no-scrollbar min-h-dvh bg-[var(--sp-surface)]"
+   643→      variants={pageVariants}
+   644→      initial="initial"
+   645→      animate="animate"
+   646→      exit="exit"
+   647→    >
+   648→      <ScreenHeader title="Security" onBack={goBack} />
+   649→
+   650→      <div className="custom-scrollbar mx-auto max-w-lg overflow-y-auto px-4 pb-8 pt-2" style={{ maxHeight: 'calc(100dvh - 56px)' }}>
+   651→        <motion.div
+   652→          variants={staggerContainer}
+   653→          initial="hidden"
+   654→          animate="visible"
+   655→          className="space-y-4"
+   656→        >
+   657→          {/* Security Score */}
+   658→          <motion.div variants={fadeUpVariants} custom={0}>
+   659→            <div className="glass-card premium-shadow rounded-2xl p-6 text-center">
+   660→              <div className="relative mx-auto mb-3" style={{ width: 120, height: 120 }}>
+   661→                <svg width="120" height="120" viewBox="0 0 120 120" className="-rotate-90">
+   662→                  <circle cx="60" cy="60" r="54" fill="none" stroke="var(--sp-surface-container)" strokeWidth="8" />
+   663→                  <motion.circle
+   664→                    cx="60"
+   665→                    cy="60"
+   666→                    r="54"
+   667→                    fill="none"
+   668→                    stroke={scoreColor}
+   669→                    strokeWidth="8"
+   670→                    strokeLinecap="round"
+   671→                    strokeDasharray={circumference}
+   672→                    initial={{ strokeDashoffset: circumference }}
+   673→                    animate={{ strokeDashoffset }}
+   674→                    transition={{ duration: 1, ease: [0.16, 1, 0.3, 1], delay: 0.3 }}
+   675→                  />
+   676→                </svg>
+   677→                <div className="absolute inset-0 flex flex-col items-center justify-center">
+   678→                  <span className="text-3xl font-extrabold" style={{ color: scoreColor }}>
+   679→                    {score}
+   680→                  </span>
+   681→                  <span className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--sp-on-surface-variant)' }}>
+   682→                    {scoreLabel}
+   683→                  </span>
+   684→                </div>
+   685→              </div>
+   686→              <p className="text-sm font-medium" style={{ color: 'var(--sp-on-surface)' }}>
+   687→                Security Score
+   688→              </p>
+   689→              <p className="mt-1 text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>
+   690→                {enabledCount} of 4 features enabled
+   691→              </p>
+   692→            </div>
+   693→          </motion.div>
+   694→
+   695→          {/* Security Features */}
+   696→          <MenuSection title="Security Features">
+   697→            <div className="divide-y divide-[var(--sp-outline-variant)]">
+   698→              <ToggleItem icon="shield_lock" label="Two-Factor Authentication (2FA)" checked={twoFA} onChange={setTwoFA} />
+   699→              <ToggleItem icon="fingerprint" label="Biometric Login" checked={biometric} onChange={setBiometric} />
+   700→              <ToggleItem icon="face" label="Face ID" checked={faceID} onChange={setFaceID} />
+   701→              <ToggleItem icon="verified_device" label="Trusted Device" checked={trustedDevice} onChange={setTrustedDevice} description="Skip verification on this device" />
+   702→            </div>
+   703→          </MenuSection>
+   704→
+   705→          {/* Actions */}
+   706→          <MenuSection title="Account Actions">
+   707→            <div className="divide-y divide-[var(--sp-outline-variant)]">
+   708→              <MenuItem icon="lock" label="Change Password" onClick={() => toast.info('Password change flow')} />
+   709→              <MenuItem icon="devices" label="Device Management" onClick={() => setShowDevices(!showDevices)} />
+   710→            </div>
+   711→          </MenuSection>
+   712→
+   713→          {/* Device List */}
+   714→          <AnimatePresence>
+   715→            {showDevices && (
+   716→              <motion.div
+   717→                initial={{ opacity: 0, height: 0 }}
+   718→                animate={{ opacity: 1, height: 'auto' }}
+   719→                exit={{ opacity: 0, height: 0 }}
+   720→                transition={{ duration: 0.3 }}
+   721→              >
+   722→                <MenuSection title="Logged-In Devices">
+   723→                  <div className="divide-y divide-[var(--sp-outline-variant)]">
+   724→                    {MOCK_DEVICES.map((device) => (
+   725→                      <div key={device.id} className="flex items-center gap-3 px-4 py-3.5">
+   726→                        <span className="ms" style={{ color: 'var(--sp-on-surface-variant)' }}>
+   727→                          {device.icon}
+   728→                        </span>
+   729→                        <div className="flex-1 min-w-0">
+   730→                          <p className="text-sm font-medium truncate" style={{ color: 'var(--sp-on-surface)' }}>
+   731→                            {device.name}
+   732→                            {device.isCurrent && (
+   733→                              <span className="ml-2 inline-block rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">
+   734→                                Current
+   735→                              </span>
+   736→                            )}
+   737→                          </p>
+   738→                          <p className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>
+   739→                            {device.lastActive}
+   740→                          </p>
+   741→                        </div>
+   742→                        {!device.isCurrent && (
+   743→                          <button
+   744→                            className="touch-feedback text-xs font-semibold px-2 py-1 rounded-lg"
+   745→                            style={{ color: 'var(--sp-error)', background: 'var(--sp-error-container)' }}
+   746→                          >
+   747→                            Remove
+   748→                          </button>
+   749→                        )}
+   750→                      </div>
+   751→                    ))}
+   752→                  </div>
+   753→                </MenuSection>
+   754→              </motion.div>
+   755→            )}
+   756→          </AnimatePresence>
+   757→
+   758→          {/* Activity Log */}
+   759→          <MenuSection title="Activity Log">
+   760→            <div className="divide-y divide-[var(--sp-outline-variant)]">
+   761→              {MOCK_ACTIVITY.map((item) => (
+   762→                <div key={item.id} className="flex items-start gap-3 px-4 py-3.5">
+   763→                  <span
+   764→                    className={`ms mt-0.5 ${
+   765→                      item.type === 'success'
+   766→                        ? 'ms-filled text-emerald-500'
+   767→                        : item.type === 'warning'
+   768→                          ? 'ms-filled text-amber-500'
+   769→                          : 'text-sky-500'
+   770→                    }`}
+   771→                    style={{ fontSize: 20 }}
+   772→                  >
+   773→                    {item.icon}
+   774→                  </span>
+   775→                  <div className="flex-1 min-w-0">
+   776→                    <p className="text-sm font-medium" style={{ color: 'var(--sp-on-surface)' }}>
+   777→                      {item.action}
+   778→                    </p>
+   779→                    <p className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>
+   780→                      {item.time}
+   781→                    </p>
+   782→                  </div>
+   783→                </div>
+   784→              ))}
+   785→            </div>
+   786→          </MenuSection>
+   787→
+   788→          {/* Authenticator Setup */}
+   789→          <motion.div variants={fadeUpVariants} custom={6}>
+   790→            <button
+   791→              onClick={() => setScreen('authenticator-setup')}
+   792→              className="touch-feedback glass-card standard-shadow flex w-full items-center gap-3 rounded-2xl px-4 py-3.5"
+   793→              style={{ color: 'var(--sp-primary)' }}
+   794→            >
+   795→              <span className="ms ms-filled" style={{ color: 'var(--sp-primary)' }}>qr_code_2</span>
+   796→              <span className="text-sm font-semibold">Authenticator App Setup</span>
+   797→              <span className="ms ml-auto" style={{ color: 'var(--sp-outline)', fontSize: 18 }}>chevron_right</span>
+   798→            </button>
+   799→          </motion.div>
+   800→
+   801→          {/* Freeze Account */}
+   802→          <motion.div variants={fadeUpVariants} custom={7}>
+   803→            <button
+   804→              onClick={() => {
+   805→                setIsFrozen(!isFrozen);
+   806→                toast[isFrozen ? 'success' : 'warning'](
+   807→                  isFrozen ? 'Account unfrozen successfully' : 'Account frozen. All transactions are disabled.'
+   808→                );
+   809→              }}
+   810→              className={`touch-feedback flex w-full items-center justify-center gap-2 rounded-2xl px-4 py-3.5 text-sm font-semibold shadow-sm transition-colors ${
+   811→                isFrozen
+   812→                  ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
+   813→                  : 'bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-300'
+   814→              }`}
+   815→            >
+   816→              <span className="ms ms-filled">{isFrozen ? 'lock_open' : 'lock'}</span>
+   817→              {isFrozen ? 'Unfreeze Account' : 'Freeze Account'}
+   818→            </button>
+   819→          </motion.div>
+   820→        </motion.div>
+   821→      </div>
+   822→    </motion.div>
+   823→  );
+   824→}
+   825→
+   826→// ═══════════════════════════════════════════════════════════════════
+   827→// 4. NOTIFICATIONS SCREEN
+   828→// ═══════════════════════════════════════════════════════════════════
+   829→
+   830→type NotifFilter = 'all' | 'transfer' | 'payment' | 'promo' | 'security';
+   831→
+   832→export function NotificationsScreen() {
+   833→  const goBack = useAppStore((s) => s.goBack);
+   834→  const setScreen = useAppStore((s) => s.setScreen);
+   835→  const currentUser = useAppStore((s) => s.currentUser);
+   836→  const notifications = useAppStore((s) => s.notifications);
+   837→  const setNotifications = useAppStore((s) => s.setNotifications);
+   838→
+   839→  const [activeFilter, setActiveFilter] = useState<NotifFilter>('all');
+   840→  const [refreshing, setRefreshing] = useState(false);
+   841→
+   842→  const filteredNotifications = useMemo(() => {
+   843→    if (activeFilter === 'all') return notifications;
+   844→    return notifications.filter((n) => n.type === activeFilter);
+   845→  }, [notifications, activeFilter]);
+   846→
+   847→  const handleMarkAllRead = async () => {
+   848→    if (!currentUser) return;
+   849→    try {
+   850→      await markAllNotificationsRead(currentUser.uid);
+   851→      setNotifications(notifications.map((n) => ({ ...n, read: true })));
+   852→      toast.success('All notifications marked as read');
+   853→    } catch {
+   854→      toast.error('Failed to mark all as read');
+   855→    }
+   856→  };
+   857→
+   858→  const handleNotifTap = async (notif: AppNotification) => {
+   859→    if (!notif.read) {
+   860→      try {
+   861→        await markNotificationRead(notif.id);
+   862→        setNotifications(
+   863→          notifications.map((n) => (n.id === notif.id ? { ...n, read: true } : n))
+   864→        );
+   865→      } catch {
+   866→        // silent fail
+   867→      }
+   868→    }
+   869→    // Navigate based on type
+   870→    const screenMap: Record<string, AppScreen> = {
+   871→      transfer: 'history',
+   872→      payment: 'history',
+   873→      topup: 'wallet',
+   874→      investment: 'investments',
+   875→      security: 'security',
+   876→    };
+   877→    const target = screenMap[notif.type];
+   878→    if (target) setScreen(target);
+   879→  };
+   880→
+   881→  const handleRefresh = () => {
+   882→    setRefreshing(true);
+   883→    setTimeout(() => setRefreshing(false), 1200);
+   884→  };
+   885→
+   886→  const filterTabs: { key: NotifFilter; label: string }[] = [
+   887→    { key: 'all', label: 'All' },
+   888→    { key: 'transfer', label: 'Transfer' },
+   889→    { key: 'payment', label: 'Payment' },
+   890→    { key: 'promo', label: 'Promo' },
+   891→    { key: 'security', label: 'Security' },
+   892→  ];
+   893→
+   894→  return (
+   895→    <motion.div
+   896→      className="no-scrollbar min-h-dvh bg-[var(--sp-surface)]"
+   897→      variants={pageVariants}
+   898→      initial="initial"
+   899→      animate="animate"
+   900→      exit="exit"
+   901→    >
+   902→      {/* Header */}
+   903→      <header className="sticky top-0 z-30 glass px-4 pb-3 pt-3">
+   904→        <div className="flex items-center gap-3">
+   905→          <button
+   906→            onClick={goBack}
+   907→            className="flex h-10 w-10 items-center justify-center rounded-full touch-feedback"
+   908→            style={{ background: 'var(--sp-surface-container)' }}
+   909→            aria-label="Go back"
+   910→          >
+   911→            <span className="ms" style={{ color: 'var(--sp-on-surface)' }}>arrow_back</span>
+   912→          </button>
+   913→          <h1 className="flex-1 text-lg font-bold" style={{ color: 'var(--sp-on-surface)' }}>
+   914→            Notifications
+   915→          </h1>
+   916→          <button
+   917→            onClick={handleMarkAllRead}
+   918→            className="touch-feedback rounded-full px-3 py-1.5 text-xs font-semibold"
+   919→            style={{ color: 'var(--sp-primary)', background: 'var(--sp-surface-container)' }}
+   920→          >
+   921→            Mark All Read
+   922→          </button>
+   923→        </div>
+   924→      </header>
+   925→
+   926→      {/* Filter Tabs */}
+   927→      <div className="sticky top-[56px] z-20 glass px-4 pb-2 pt-1">
+   928→        <div className="no-scrollbar flex gap-2 overflow-x-auto">
+   929→          {filterTabs.map((tab) => (
+   930→            <button
+   931→              key={tab.key}
+   932→              onClick={() => setActiveFilter(tab.key)}
+   933→              className="touch-feedback shrink-0 rounded-full px-4 py-1.5 text-xs font-semibold transition-all duration-200"
+   934→              style={
+   935→                activeFilter === tab.key
+   936→                  ? { backgroundColor: 'var(--sp-primary)', color: 'var(--sp-on-primary)' }
+   937→                  : { backgroundColor: 'var(--sp-surface-container)', color: 'var(--sp-on-surface-variant)' }
+   938→              }
+   939→            >
+   940→              {tab.label}
+   941→            </button>
+   942→          ))}
+   943→        </div>
+   944→      </div>
+   945→
+   946→      {/* Pull to refresh indicator */}
+   947→      <AnimatePresence>
+   948→        {refreshing && (
+   949→          <motion.div
+   950→            initial={{ opacity: 0, y: -10 }}
+   951→            animate={{ opacity: 1, y: 0 }}
+   952→            exit={{ opacity: 0, y: -10 }}
+   953→            className="flex justify-center py-3"
+   954→          >
+   955→            <div
+   956→              className="h-6 w-6 animate-spin rounded-full border-2 border-t-transparent"
+   957→              style={{ borderColor: 'var(--sp-primary)', borderTopColor: 'transparent' }}
+   958→            />
+   959→          </motion.div>
+   960→        )}
+   961→      </AnimatePresence>
+   962→
+   963→      {/* Notification List */}
+   964→      <div className="custom-scrollbar mx-auto max-w-lg overflow-y-auto px-4 pb-8 pt-2" style={{ maxHeight: 'calc(100dvh - 110px)' }}>
+   965→        {filteredNotifications.length === 0 ? (
+   966→          <motion.div
+   967→            initial={{ opacity: 0, y: 30 }}
+   968→            animate={{ opacity: 1, y: 0 }}
+   969→            className="flex flex-col items-center justify-center py-20"
+   970→          >
+   971→            <div
+   972→              className="mb-4 flex h-20 w-20 items-center justify-center rounded-full"
+   973→              style={{ background: 'var(--sp-surface-container)' }}
+   974→            >
+   975→              <span className="ms" style={{ fontSize: 36, color: 'var(--sp-outline)' }}>
+   976→                notifications_off
+   977→              </span>
+   978→            </div>
+   979→            <p className="text-base font-semibold" style={{ color: 'var(--sp-on-surface)' }}>
+   980→              No notifications yet
+   981→            </p>
+   982→            <p className="mt-1 text-sm" style={{ color: 'var(--sp-on-surface-variant)' }}>
+   983→              We&apos;ll let you know when something arrives
+   984→            </p>
+   985→          </motion.div>
+   986→        ) : (
+   987→          <motion.div
+   988→            variants={staggerContainer}
+   989→            initial="hidden"
+   990→            animate="visible"
+   991→            key={activeFilter}
+   992→          >
+   993→            {filteredNotifications.map((notif, i) => {
+   994→              const iconInfo = getNotifIcon(notif.type);
+   995→              return (
+   996→                <motion.button
+   997→                  key={notif.id}
+   998→                  variants={slideInRight}
+   999→                  onClick={() => handleNotifTap(notif)}
+  1000→                  className={`touch-feedback mb-2 flex w-full items-start gap-3 rounded-2xl p-4 text-left transition-colors ${
+  1001→                    notif.read ? '' : 'glass-card standard-shadow'
+  1002→                  }`}
+  1003→                  style={!notif.read ? {} : { background: 'transparent' }}
+  1004→                >
+  1005→                  <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${iconInfo.bg}`}>
+  1006→                    <span className={`ms ms-filled ${iconInfo.color}`} style={{ fontSize: 20 }}>
+  1007→                      {iconInfo.icon}
+  1008→                    </span>
+  1009→                  </div>
+  1010→                  <div className="min-w-0 flex-1">
+  1011→                    <div className="flex items-start gap-2">
+  1012→                      <p
+  1013→                        className={`flex-1 text-sm ${notif.read ? 'font-medium' : 'font-bold'}`}
+  1014→                        style={{ color: 'var(--sp-on-surface)' }}
+  1015→                      >
+  1016→                        {notif.title}
+  1017→                      </p>
+  1018→                      {!notif.read && (
+  1019→                        <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: 'var(--sp-primary)' }} />
+  1020→                      )}
+  1021→                    </div>
+  1022→                    <p className="mt-0.5 line-clamp-2 text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>
+  1023→                      {notif.body}
+  1024→                    </p>
+  1025→                    <p className="mt-1 text-[10px]" style={{ color: 'var(--sp-outline)' }}>
+  1026→                      {relativeTime(notif.createdAt)}
+  1027→                    </p>
+  1028→                  </div>
+  1029→                </motion.button>
+  1030→              );
+  1031→            })}
+  1032→          </motion.div>
+  1033→        )}
+  1034→      </div>
+  1035→    </motion.div>
+  1036→  );
+  1037→}
+  1038→
+  1039→// ═══════════════════════════════════════════════════════════════════
+  1040→// 5. AI CHAT SCREEN
+  1041→// ═══════════════════════════════════════════════════════════════════
+  1042→
+  1043→interface LocalChatMessage {
+  1044→  id: string;
+  1045→  role: 'user' | 'assistant';
+  1046→  content: string;
+  1047→  timestamp: string;
+  1048→}
+  1049→
+  1050→const QUICK_ACTIONS = [
+  1051→  { label: 'Analyze Spending', icon: 'pie_chart', key: 'analyze' },
+  1052→  { label: 'Predict Bills', icon: 'receipt_long', key: 'predict' },
+  1053→  { label: 'Savings Tips', icon: 'savings', key: 'savings' },
+  1054→  { label: 'Financial Health', icon: 'monitor_heart', key: 'health' },
+  1055→] as const;
+  1056→
+  1057→function generateAIResponse(
+  1058→  action: string,
+  1059→  transactions: ReturnType<typeof useAppStore.getState>['transactions'],
+  1060→  billReminders: ReturnType<typeof useAppStore.getState>['billReminders'],
+  1061→  wallets: ReturnType<typeof useAppStore.getState>['wallets'],
+  1062→): string {
+  1063→  const txns = transactions || [];
+  1064→  const bills = billReminders || [];
+  1065→
+  1066→  if (action === 'analyze') {
+  1067→    if (txns.length === 0) {
+  1068→      return "I don't have any transaction data to analyze yet. Start making some transactions and I'll be able to give you detailed insights into your spending patterns!";
+  1069→    }
+  1070→
+  1071→    const expenses = txns.filter((t) =>
+  1072→      ['transfer_out', 'payment', 'withdraw', 'qris', 'split_bill'].includes(t.type)
+  1073→    );
+  1074→    const income = txns.filter((t) =>
+  1075→      ['transfer_in', 'topup', 'reward'].includes(t.type)
+  1076→    );
+  1077→
+  1078→    const categoryMap: Record<string, number> = {};
+  1079→    expenses.forEach((t) => {
+  1080→      const cat = t.category || 'Other';
+  1081→      categoryMap[cat] = (categoryMap[cat] || 0) + t.amount;
+  1082→    });
+  1083→
+  1084→    const totalExpense = expenses.reduce((sum, t) => sum + t.amount, 0);
+  1085→    const totalIncome = income.reduce((sum, t) => sum + t.amount, 0);
+  1086→
+  1087→    const sortedCats = Object.entries(categoryMap).sort(([, a], [, b]) => b - a);
+  1088→    const currency = txns[0]?.currency || 'IDR';
+  1089→
+  1090→    let response = `📊 **Spending Analysis**\n\n`;
+  1091→    response += `Total Income: ${formatCurrency(totalIncome, currency)}\n`;
+  1092→    response += `Total Expenses: ${formatCurrency(totalExpense, currency)}\n\n`;
+  1093→    response += `**Top Spending Categories:**\n`;
+  1094→    sortedCats.slice(0, 5).forEach(([cat, amount], i) => {
+  1095→      const pct = totalExpense > 0 ? ((amount / totalExpense) * 100).toFixed(1) : '0';
+  1096→      response += `${i + 1}. ${cat}: ${formatCurrency(amount, currency)} (${pct}%)\n`;
+  1097→    });
+  1098→
+  1099→    if (sortedCats.length > 0) {
+  1100→      const topCat = sortedCats[0][0];
+  1101→      const topPct = totalExpense > 0 ? ((sortedCats[0][1] / totalExpense) * 100).toFixed(0) : '0';
+  1102→      response += `\n💡 Your highest spending category is **${topCat}** at ${topPct}% of total expenses. Consider setting a budget for this category.`;
+  1103→    }
+  1104→
+  1105→    return response;
+  1106→  }
+  1107→
+  1108→  if (action === 'predict') {
+  1109→    if (bills.length === 0) {
+  1110→      return "You don't have any bill reminders set up yet. Add your recurring bills and I'll help you predict and manage upcoming payments!";
+  1111→    }
+  1112→
+  1113→    const upcoming = bills
+  1114→      .filter((b) => !b.isPaid && new Date(b.dueDate) >= new Date())
+  1115→      .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime());
+  1116→
+  1117→    const totalUpcoming = upcoming.reduce((sum, b) => sum + b.amount, 0);
+  1118→    const currency = bills[0]?.currency || 'IDR';
+  1119→
+  1120→    let response = `📅 **Upcoming Bill Predictions**\n\n`;
+  1121→    response += `You have ${upcoming.length} upcoming bill(s) totaling ${formatCurrency(totalUpcoming, currency)}.\n\n`;
+  1122→
+  1123→    upcoming.slice(0, 5).forEach((bill) => {
+  1124→      const due = new Date(bill.dueDate);
+  1125→      const daysLeft = Math.ceil((due.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
+  1126→      const emoji = daysLeft <= 3 ? '🔴' : daysLeft <= 7 ? '🟡' : '🟢';
+  1127→      response += `${emoji} **${bill.name}** — ${formatCurrency(bill.amount, currency)}\n`;
+  1128→      response += `   Due in ${daysLeft} day(s) • ${bill.isRecurring ? `Recurring: ${bill.recurringCycle}` : 'One-time'}\n\n`;
+  1129→    });
+  1130→
+  1131→    const walletBalance = wallets.reduce((sum, w) => sum + w.balance, 0);
+  1132→    if (walletBalance < totalUpcoming) {
+  1133→      response += `⚠️ Your current balance (${formatCurrency(walletBalance, currency)}) may not cover all upcoming bills. Consider topping up soon.`;
+  1134→    } else {
+  1135→      response += `✅ Your current balance can cover all upcoming bills with ${formatCurrency(walletBalance - totalUpcoming, currency)} remaining.`;
+  1136→    }
+  1137→
+  1138→    return response;
+  1139→  }
+  1140→
+  1141→  if (action === 'savings') {
+  1142→    if (txns.length === 0) {
+  1143→      return "Start tracking your expenses and I'll provide personalized savings tips based on your actual spending patterns!";
+  1144→    }
+  1145→
+  1146→    const expenses = txns.filter((t) =>
+  1147→      ['transfer_out', 'payment', 'withdraw', 'qris', 'split_bill'].includes(t.type)
+  1148→    );
+  1149→    const income = txns.filter((t) =>
+  1150→      ['transfer_in', 'topup', 'reward'].includes(t.type)
+  1151→    );
+  1152→
+  1153→    const totalExpense = expenses.reduce((sum, t) => sum + t.amount, 0);
+  1154→    const totalIncome = income.reduce((sum, t) => sum + t.amount, 0);
+  1155→    const currency = txns[0]?.currency || 'IDR';
+  1156→    const savingsRate = totalIncome > 0 ? ((totalIncome - totalExpense) / totalIncome) * 100 : 0;
+  1157→
+  1158→    const tips: string[] = [];
+  1159→    tips.push(`Your current savings rate is **${savingsRate.toFixed(1)}%**. The recommended rate is 20% or higher.`);
+  1160→
+  1161→    if (savingsRate < 20) {
+  1162→      const targetSavings = totalIncome * 0.2;
+  1163→      const neededReduction = totalExpense - (totalIncome - targetSavings);
+  1164→      tips.push(`💡 Try to reduce monthly expenses by ${formatCurrency(Math.max(0, neededReduction), currency)} to hit the 20% savings goal.`);
+  1165→    }
+  1166→
+  1167→    const categoryMap: Record<string, number> = {};
+  1168→    expenses.forEach((t) => {
+  1169→      const cat = t.category || 'Other';
+  1170→      categoryMap[cat] = (categoryMap[cat] || 0) + t.amount;
+  1171→    });
+  1172→    const sortedCats = Object.entries(categoryMap).sort(([, a], [, b]) => b - a);
+  1173→    if (sortedCats.length > 0) {
+  1174→      tips.push(`💡 Your biggest expense is **${sortedCats[0][0]}**. Look for cheaper alternatives or set a monthly cap.`);
+  1175→    }
+  1176→
+  1177→    tips.push(`💡 Automate your savings — set up auto-transfer to your savings wallet right after receiving income.`);
+  1178→    tips.push(`💡 Review subscriptions regularly and cancel unused ones.`);
+  1179→    tips.push(`💡 Use the 50/30/20 rule: 50% needs, 30% wants, 20% savings.`);
+  1180→
+  1181→    let response = `💡 **Personalized Savings Tips**\n\n`;
+  1182→    response += tips.join('\n\n');
+  1183→    return response;
+  1184→  }
+  1185→
+  1186→  if (action === 'health') {
+  1187→    if (txns.length === 0) {
+  1188→      return "I need some transaction data to calculate your financial health score. Make some transactions and come back for a detailed assessment!";
+  1189→    }
+  1190→
+  1191→    const expenses = txns.filter((t) =>
+  1192→      ['transfer_out', 'payment', 'withdraw', 'qris', 'split_bill'].includes(t.type)
+  1193→    );
+  1194→    const income = txns.filter((t) =>
+  1195→      ['transfer_in', 'topup', 'reward'].includes(t.type)
+  1196→    );
+  1197→
+  1198→    const totalExpense = expenses.reduce((sum, t) => sum + t.amount, 0);
+  1199→    const totalIncome = income.reduce((sum, t) => sum + t.amount, 0);
+  1200→    const currency = txns[0]?.currency || 'IDR';
+  1201→    const savingsRate = totalIncome > 0 ? ((totalIncome - totalExpense) / totalIncome) * 100 : 0;
+  1202→
+  1203→    let score = 50;
+  1204→    if (savingsRate >= 20) score += 20;
+  1205→    else if (savingsRate >= 10) score += 10;
+  1206→    else score -= 10;
+  1207→
+  1208→    if (totalExpense / (income.length || 1) < totalIncome / (income.length || 1) * 0.7) score += 10;
+  1209→    if (bills.length > 0 && bills.filter((b) => b.isPaid).length === bills.length) score += 10;
+  1210→    if (txns.length > 20) score += 10;
+  1211→    score = Math.min(100, Math.max(0, score));
+  1212→
+  1213→    const scoreLabel =
+  1214→      score >= 80 ? 'Excellent 🟢' : score >= 60 ? 'Good 🟡' : score >= 40 ? 'Fair 🟠' : 'Needs Improvement 🔴';
+  1215→
+  1216→    let response = `🏥 **Financial Health Score**\n\n`;
+  1217→    response += `**Overall Score: ${score}/100** — ${scoreLabel}\n\n`;
+  1218→    response += `**Breakdown:**\n`;
+  1219→    response += `• Income: ${formatCurrency(totalIncome, currency)}\n`;
+  1220→    response += `• Expenses: ${formatCurrency(totalExpense, currency)}\n`;
+  1221→    response += `• Savings Rate: ${savingsRate.toFixed(1)}%\n`;
+  1222→    response += `• Bills Paid: ${bills.filter((b) => b.isPaid).length}/${bills.length}\n\n`;
+  1223→
+  1224→    if (score >= 80) {
+  1225→      response += `🌟 Great job! Your finances are in excellent shape. Keep up the disciplined saving and spending habits.`;
+  1226→    } else if (score >= 60) {
+  1227→      response += `👍 Good progress! Focus on increasing your savings rate and staying on top of bill payments to improve your score.`;
+  1228→    } else {
+  1229→      response += `⚠️ Your financial health needs attention. Try to increase income, reduce unnecessary expenses, and set up a budget.`;
+  1230→    }
+  1231→
+  1232→    return response;
+  1233→  }
+  1234→
+  1235→  return "I'm Sigma AI, your financial assistant. I can help you analyze spending, predict bills, give savings tips, and assess your financial health. Try one of the quick actions below!";
+  1236→}
+  1237→
+  1238→export function AiChatScreen() {
+  1239→  const goBack = useAppStore((s) => s.goBack);
+  1240→  const transactions = useAppStore((s) => s.transactions);
+  1241→  const billReminders = useAppStore((s) => s.billReminders);
+  1242→  const wallets = useAppStore((s) => s.wallets);
+  1243→
+  1244→  const [messages, setMessages] = useState<LocalChatMessage[]>([
+  1245→    {
+  1246→      id: 'welcome',
+  1247→      role: 'assistant',
+  1248→      content:
+  1249→        "Hi! I'm **Sigma AI**, your personal financial assistant. 🤖\n\nI can help you:\n• 📊 Analyze your spending patterns\n• 📅 Predict upcoming bills\n• 💡 Give personalized savings tips\n• 🏥 Assess your financial health\n\nTry a quick action below or ask me anything!",
+  1250→      timestamp: new Date().toISOString(),
+  1251→    },
+  1252→  ]);
+  1253→  const [input, setInput] = useState('');
+  1254→  const [isTyping, setIsTyping] = useState(false);
+  1255→  const scrollRef = useRef<HTMLDivElement>(null);
+  1256→  const inputRef = useRef<HTMLInputElement>(null);
+  1257→
+  1258→  useEffect(() => {
+  1259→    if (scrollRef.current) {
+  1260→      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+  1261→    }
+  1262→  }, [messages, isTyping]);
+  1263→
+  1264→  const sendMessage = useCallback(
+  1265→    (text: string) => {
+  1266→      if (!text.trim()) return;
+  1267→
+  1268→      const userMsg: LocalChatMessage = {
+  1269→        id: `user-${Date.now()}`,
+  1270→        role: 'user',
+  1271→        content: text.trim(),
+  1272→        timestamp: new Date().toISOString(),
+  1273→      };
+  1274→      setMessages((prev) => [...prev, userMsg]);
+  1275→      setInput('');
+  1276→      setIsTyping(true);
+  1277→
+  1278→      // Simulate AI thinking delay
+  1279→      setTimeout(() => {
+  1280→        const aiMsg: LocalChatMessage = {
+  1281→          id: `ai-${Date.now()}`,
+  1282→          role: 'assistant',
+  1283→          content: generateAIResponse(text.toLowerCase(), transactions, billReminders, wallets),
+  1284→          timestamp: new Date().toISOString(),
+  1285→        };
+  1286→        setMessages((prev) => [...prev, aiMsg]);
+  1287→        setIsTyping(false);
+  1288→      }, 800 + Math.random() * 700);
+  1289→    },
+  1290→    [transactions, billReminders, wallets],
+  1291→  );
+  1292→
+  1293→  const handleQuickAction = (key: string, label: string) => {
+  1294→    sendMessage(label);
+  1295→  };
+  1296→
+  1297→  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+  1298→    if (e.key === 'Enter' && !e.shiftKey) {
+  1299→      e.preventDefault();
+  1300→      sendMessage(input);
+  1301→    }
+  1302→  };
+  1303→
+  1304→  return (
+  1305→    <motion.div
+  1306→      className="flex min-h-dvh flex-col bg-[var(--sp-surface)]"
+  1307→      variants={pageVariants}
+  1308→      initial="initial"
+  1309→      animate="animate"
+  1310→      exit="exit"
+  1311→    >
+  1312→      {/* Header */}
+  1313→      <header className="shrink-0 glass px-4 pb-3 pt-3">
+  1314→        <div className="flex items-center gap-3">
+  1315→          <button
+  1316→            onClick={goBack}
+  1317→            className="flex h-10 w-10 items-center justify-center rounded-full touch-feedback"
+  1318→            style={{ background: 'var(--sp-surface-container)' }}
+  1319→            aria-label="Go back"
+  1320→          >
+  1321→            <span className="ms" style={{ color: 'var(--sp-on-surface)' }}>arrow_back</span>
+  1322→          </button>
+  1323→          <div className="flex-1">
+  1324→            <h1 className="text-lg font-bold" style={{ color: 'var(--sp-on-surface)' }}>
+  1325→              Sigma AI
+  1326→            </h1>
+  1327→          </div>
+  1328→          <span className="ms ms-filled" style={{ fontSize: 28, color: 'var(--sp-tertiary)' }}>
+  1329→            psychology
+  1330→          </span>
+  1331→        </div>
+  1332→      </header>
+  1333→
+  1334→      {/* Messages */}
+  1335→      <div ref={scrollRef} className="custom-scrollbar flex-1 overflow-y-auto px-4 py-4">
+  1336→        <motion.div
+  1337→          variants={staggerContainer}
+  1338→          initial="hidden"
+  1339→          animate="visible"
+  1340→          className="space-y-3"
+  1341→        >
+  1342→          {messages.map((msg) => (
+  1343→            <motion.div
+  1344→              key={msg.id}
+  1345→              variants={slideInRight}
+  1346→              className={`flex gap-2 ${msg.role === 'user' ? 'flex-row-reverse' : 'flex-row'}`}
+  1347→            >
+  1348→              {msg.role === 'assistant' && (
+  1349→                <div
+  1350→                  className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
+  1351→                  style={{ background: 'linear-gradient(135deg, var(--sp-tertiary), var(--sp-tertiary-container))' }}
+  1352→                >
+  1353→                  <SigmaIcon size={16} className="text-white" />
+  1354→                </div>
+  1355→              )}
+  1356→              <div
+  1357→                className={`max-w-[80%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+  1358→                  msg.role === 'user'
+  1359→                    ? 'rounded-tr-md text-white'
+  1360→                    : 'rounded-tl-md'
+  1361→                }`}
+  1362→                style={
+  1363→                  msg.role === 'user'
+  1364→                    ? { backgroundColor: 'var(--sp-primary-container)', color: 'var(--sp-on-primary)' }
+  1365→                    : { backgroundColor: 'var(--sp-surface-container-low)', color: 'var(--sp-on-surface)' }
+  1366→                }
+  1367→              >
+  1368→                <div className="whitespace-pre-wrap">
+  1369→                  {msg.content.split('\n').map((line, i) => {
+  1370→                    // Simple markdown bold
+  1371→                    const parts = line.split(/(\*\*.*?\*\*)/g);
+  1372→                    return (
+  1373→                      <span key={i}>
+  1374→                        {parts.map((part, j) => {
+  1375→                          if (part.startsWith('**') && part.endsWith('**')) {
+  1376→                            return <strong key={j}>{part.slice(2, -2)}</strong>;
+  1377→                          }
+  1378→                          return <span key={j}>{part}</span>;
+  1379→                        })}
+  1380→                        {i < msg.content.split('\n').length - 1 && <br />}
+  1381→                      </span>
+  1382→                    );
+  1383→                  })}
+  1384→                </div>
+  1385→              </div>
+  1386→            </motion.div>
+  1387→          ))}
+  1388→
+  1389→          {/* Typing indicator */}
+  1390→          {isTyping && (
+  1391→            <motion.div
+  1392→              initial={{ opacity: 0, y: 10 }}
+  1393→              animate={{ opacity: 1, y: 0 }}
+  1394→              className="flex gap-2"
+  1395→            >
+  1396→              <div
+  1397→                className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
+  1398→                style={{ background: 'linear-gradient(135deg, var(--sp-tertiary), var(--sp-tertiary-container))' }}
+  1399→              >
+  1400→                <SigmaIcon size={16} className="text-white" />
+  1401→              </div>
+  1402→              <div
+  1403→                className="rounded-2xl rounded-tl-md px-4 py-3"
+  1404→                style={{ backgroundColor: 'var(--sp-surface-container-low)' }}
+  1405→              >
+  1406→                <div className="flex gap-1">
+  1407→                  {[0, 1, 2].map((i) => (
+  1408→                    <motion.div
+  1409→                      key={i}
+  1410→                      className="h-2 w-2 rounded-full"
+  1411→                      style={{ backgroundColor: 'var(--sp-outline)' }}
+  1412→                      animate={{ opacity: [0.3, 1, 0.3] }}
+  1413→                      transition={{ duration: 1, repeat: Infinity, delay: i * 0.2 }}
+  1414→                    />
+  1415→                  ))}
+  1416→                </div>
+  1417→              </div>
+  1418→            </motion.div>
+  1419→          )}
+  1420→        </motion.div>
+  1421→      </div>
+  1422→
+  1423→      {/* Quick Actions */}
+  1424→      <div className="shrink-0 border-t px-4 pt-3" style={{ borderColor: 'var(--sp-outline-variant)' }}>
+  1425→        <div className="no-scrollbar mb-3 flex gap-2 overflow-x-auto">
+  1426→          {QUICK_ACTIONS.map((action) => (
+  1427→            <button
+  1428→              key={action.key}
+  1429→              onClick={() => handleQuickAction(action.key, action.label)}
+  1430→              className="touch-feedback flex shrink-0 items-center gap-1.5 rounded-full px-3 py-2 text-xs font-semibold"
+  1431→              style={{
+  1432→                backgroundColor: 'var(--sp-surface-container)',
+  1433→                color: 'var(--sp-on-surface)',
+  1434→              }}
+  1435→            >
+  1436→              <span className="ms" style={{ fontSize: 16, color: 'var(--sp-tertiary)' }}>
+  1437→                {action.icon}
+  1438→              </span>
+  1439→              {action.label}
+  1440→            </button>
+  1441→          ))}
+  1442→        </div>
+  1443→
+  1444→        {/* Input */}
+  1445→        <div className="flex items-center gap-2 pb-4">
+  1446→          <input
+  1447→            ref={inputRef}
+  1448→            type="text"
+  1449→            value={input}
+  1450→            onChange={(e) => setInput(e.target.value)}
+  1451→            onKeyDown={handleKeyDown}
+  1452→            placeholder="Ask Sigma AI anything..."
+  1453→            className="flex-1 rounded-full px-4 py-3 text-sm outline-none transition-shadow focus:ring-2"
+  1454→            style={{
+  1455→              backgroundColor: 'var(--sp-surface-container)',
+  1456→              color: 'var(--sp-on-surface)',
+  1457→              ringColor: 'var(--sp-primary)',
+  1458→            }}
+  1459→          />
+  1460→          <button
+  1461→            onClick={() => sendMessage(input)}
+  1462→            disabled={!input.trim()}
+  1463→            className="touch-feedback flex h-11 w-11 items-center justify-center rounded-full text-white transition-opacity disabled:opacity-40"
+  1464→            style={{ backgroundColor: 'var(--sp-primary)' }}
+  1465→            aria-label="Send message"
+  1466→          >
+  1467→            <span className="ms ms-filled" style={{ fontSize: 20 }}>send</span>
+  1468→          </button>
+  1469→        </div>
+  1470→      </div>
+  1471→    </motion.div>
+  1472→  );
+  1473→}
+  1474→
+  1475→// ═══════════════════════════════════════════════════════════════════
+  1476→// 6. KYC SCREEN
+  1477→// ═══════════════════════════════════════════════════════════════════
+  1478→
+  1479→const KYC_STEPS = [
+  1480→  { label: 'Personal Info', icon: 'person' },
+  1481→  { label: 'ID Document', icon: 'badge' },
+  1482→  { label: 'Selfie', icon: 'photo_camera' },
+  1483→  { label: 'Verification', icon: 'verified' },
+  1484→];
+  1485→
+  1486→export function KycScreen() {
+  1487→  const goBack = useAppStore((s) => s.goBack);
+  1488→  const currentUser = useAppStore((s) => s.currentUser);
+  1489→
+  1490→  const [step, setStep] = useState(0);
+  1491→
+  1492→  const [fullName, setFullName] = useState(currentUser?.fullName || '');
+  1493→  const [idNumber, setIdNumber] = useState('');
+  1494→  const [idType, setIdType] = useState<'KTP' | 'Passport'>('KTP');
+  1495→  const [dob, setDob] = useState('');
+  1496→  const [address, setAddress] = useState('');
+  1497→  const [documentUploaded, setDocumentUploaded] = useState(false);
+  1498→  const [selfieTaken, setSelfieTaken] = useState(false);
+  1499→
+  1500→  const isStepValid = useMemo(() => {
+  1501→    switch (step) {
+  1502→      case 0:
+  1503→        return fullName.trim() !== '' && idNumber.trim() !== '' && dob !== '';
+  1504→      case 1:
+  1505→        return documentUploaded;
+  1506→      case 2:
+  1507→        return selfieTaken;
+  1508→      case 3:
+  1509→        return true;
+  1510→      default:
+  1511→        return false;
+  1512→    }
+  1513→  }, [step, fullName, idNumber, dob, documentUploaded, selfieTaken]);
+  1514→
+  1515→  const handleNext = () => {
+  1516→    if (step < 3) setStep(step + 1);
+  1517→  };
+  1518→
+  1519→  const handleBack = () => {
+  1520→    if (step > 0) setStep(step - 1);
+  1521→    else goBack();
+  1522→  };
+  1523→
+  1524→  return (
+  1525→    <motion.div
+  1526→      className="no-scrollbar flex min-h-dvh flex-col bg-[var(--sp-surface)]"
+  1527→      variants={pageVariants}
+  1528→      initial="initial"
+  1529→      animate="animate"
+  1530→      exit="exit"
+  1531→    >
+  1532→      {/* Header */}
+  1533→      <header className="shrink-0 glass px-4 pb-3 pt-3">
+  1534→        <div className="flex items-center gap-3">
+  1535→          <button
+  1536→            onClick={handleBack}
+  1537→            className="flex h-10 w-10 items-center justify-center rounded-full touch-feedback"
+  1538→            style={{ background: 'var(--sp-surface-container)' }}
+  1539→            aria-label="Go back"
+  1540→          >
+  1541→            <span className="ms" style={{ color: 'var(--sp-on-surface)' }}>arrow_back</span>
+  1542→          </button>
+  1543→          <h1 className="flex-1 text-lg font-bold" style={{ color: 'var(--sp-on-surface)' }}>
+  1544→            Identity Verification
+  1545→          </h1>
+  1546→        </div>
+  1547→      </header>
+  1548→
+  1549→      <div className="custom-scrollbar mx-auto flex max-w-lg flex-1 flex-col overflow-y-auto px-4 pb-8 pt-4">
+  1550→        <motion.div
+  1551→          variants={staggerContainer}
+  1552→          initial="hidden"
+  1553→          animate="visible"
+  1554→          className="flex flex-1 flex-col"
+  1555→        >
+  1556→          {/* Step Indicator */}
+  1557→          <motion.div variants={fadeUpVariants} custom={0} className="mb-6">
+  1558→            <div className="flex items-center justify-between">
+  1559→              {KYC_STEPS.map((s, i) => (
+  1560→                <div key={i} className="flex flex-1 flex-col items-center">
+  1561→                  <div className="flex items-center w-full">
+  1562→                    {i > 0 && (
+  1563→                      <div
+  1564→                        className="h-0.5 flex-1 transition-colors duration-300"
+  1565→                        style={{
+  1566→                          backgroundColor:
+  1567→                            i <= step ? 'var(--sp-primary)' : 'var(--sp-outline-variant)',
+  1568→                        }}
+  1569→                      />
+  1570→                    )}
+  1571→                    <motion.div
+  1572→                      className={`relative z-10 flex h-10 w-10 items-center justify-center rounded-full text-sm font-bold shrink-0 ${
+  1573→                        i < step
+  1574→                          ? 'text-white'
+  1575→                          : i === step
+  1576→                            ? 'text-white'
+  1577→                            : ''
+  1578→                      }`}
+  1579→                      style={{
+  1580→                        backgroundColor:
+  1581→                          i < step
+  1582→                            ? 'var(--sp-secondary)'
+  1583→                            : i === step
+  1584→                              ? 'var(--sp-primary)'
+  1585→                              : 'var(--sp-surface-container)',
+  1586→                        color:
+  1587→                          i > step ? 'var(--sp-on-surface-variant)' : 'var(--sp-on-primary)',
+  1588→                      }}
+  1589→                      animate={i === step ? { scale: [1, 1.05, 1] } : {}}
+  1590→                      transition={{ duration: 0.5 }}
+  1591→                    >
+  1592→                      {i < step ? (
+  1593→                        <span className="ms ms-filled" style={{ fontSize: 18 }}>check</span>
+  1594→                      ) : (
+  1595→                        <span className="ms" style={{ fontSize: 18 }}>{s.icon}</span>
+  1596→                      )}
+  1597→                    </motion.div>
+  1598→                    {i < 3 && (
+  1599→                      <div
+  1600→                        className="h-0.5 flex-1 transition-colors duration-300"
+  1601→                        style={{
+  1602→                          backgroundColor:
+  1603→                            i < step ? 'var(--sp-primary)' : 'var(--sp-outline-variant)',
+  1604→                        }}
+  1605→                      />
+  1606→                    )}
+  1607→                  </div>
+  1608→                  <span
+  1609→                    className="mt-1.5 text-[10px] font-semibold text-center"
+  1610→                    style={{
+  1611→                      color: i <= step ? 'var(--sp-primary)' : 'var(--sp-on-surface-variant)',
+  1612→                    }}
+  1613→                  >
+  1614→                    {s.label}
+  1615→                  </span>
+  1616→                </div>
+  1617→              ))}
+  1618→            </div>
+  1619→          </motion.div>
+  1620→
+  1621→          {/* Step Content */}
+  1622→          <AnimatePresence mode="wait">
+  1623→            <motion.div
+  1624→              key={step}
+  1625→              initial={{ opacity: 0, x: 20 }}
+  1626→              animate={{ opacity: 1, x: 0 }}
+  1627→              exit={{ opacity: 0, x: -20 }}
+  1628→              transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+  1629→              className="flex-1"
+  1630→            >
+  1631→              {/* Step 0: Personal Info */}
+  1632→              {step === 0 && (
+  1633→                <div className="space-y-4">
+  1634→                  <div>
+  1635→                    <h2 className="text-base font-bold mb-1" style={{ color: 'var(--sp-on-surface)' }}>
+  1636→                      Personal Information
+  1637→                    </h2>
+  1638→                    <p className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>
+  1639→                      Please fill in your personal details as they appear on your ID document.
+  1640→                    </p>
+  1641→                  </div>
+  1642→
+  1643→                  <div className="space-y-3">
+  1644→                    <div>
+  1645→                      <label className="mb-1 block text-xs font-semibold" style={{ color: 'var(--sp-on-surface-variant)' }}>
+  1646→                        Full Name
+  1647→                      </label>
+  1648→                      <input
+  1649→                        type="text"
+  1650→                        value={fullName}
+  1651→                        onChange={(e) => setFullName(e.target.value)}
+  1652→                        placeholder="Enter your full name"
+  1653→                        className="w-full rounded-xl px-4 py-3 text-sm outline-none transition-shadow focus:ring-2"
+  1654→                        style={{
+  1655→                          backgroundColor: 'var(--sp-surface-container-low)',
+  1656→                          color: 'var(--sp-on-surface)',
+  1657→                          ringColor: 'var(--sp-primary)',
+  1658→                        }}
+  1659→                      />
+  1660→                    </div>
+  1661→
+  1662→                    <div>
+  1663→                      <label className="mb-1 block text-xs font-semibold" style={{ color: 'var(--sp-on-surface-variant)' }}>
+  1664→                        ID Type
+  1665→                      </label>
+  1666→                      <div className="flex gap-2">
+  1667→                        {(['KTP', 'Passport'] as const).map((type) => (
+  1668→                          <button
+  1669→                            key={type}
+  1670→                            onClick={() => setIdType(type)}
+  1671→                            className={`touch-feedback flex-1 rounded-xl py-3 text-sm font-semibold transition-all ${
+  1672→                              idType === type ? 'text-white shadow-sm' : ''
+  1673→                            }`}
+  1674→                            style={
+  1675→                              idType === type
+  1676→                                ? { backgroundColor: 'var(--sp-primary)', color: 'var(--sp-on-primary)' }
+  1677→                                : { backgroundColor: 'var(--sp-surface-container-low)', color: 'var(--sp-on-surface-variant)' }
+  1678→                            }
+  1679→                          >
+  1680→                            {type}
+  1681→                          </button>
+  1682→                        ))}
+  1683→                      </div>
+  1684→                    </div>
+  1685→
+  1686→                    <div>
+  1687→                      <label className="mb-1 block text-xs font-semibold" style={{ color: 'var(--sp-on-surface-variant)' }}>
+  1688→                        {idType} Number
+  1689→                      </label>
+  1690→                      <input
+  1691→                        type="text"
+  1692→                        value={idNumber}
+  1693→                        onChange={(e) => setIdNumber(e.target.value)}
+  1694→                        placeholder={`Enter your ${idType} number`}
+  1695→                        className="w-full rounded-xl px-4 py-3 text-sm outline-none transition-shadow focus:ring-2"
+  1696→                        style={{
+  1697→                          backgroundColor: 'var(--sp-surface-container-low)',
+  1698→                          color: 'var(--sp-on-surface)',
+  1699→                          ringColor: 'var(--sp-primary)',
+  1700→                        }}
+  1701→                      />
+  1702→                    </div>
+  1703→
+  1704→                    <div>
+  1705→                      <label className="mb-1 block text-xs font-semibold" style={{ color: 'var(--sp-on-surface-variant)' }}>
+  1706→                        Date of Birth
+  1707→                      </label>
+  1708→                      <input
+  1709→                        type="date"
+  1710→                        value={dob}
+  1711→                        onChange={(e) => setDob(e.target.value)}
+  1712→                        className="w-full rounded-xl px-4 py-3 text-sm outline-none transition-shadow focus:ring-2"
+  1713→                        style={{
+  1714→                          backgroundColor: 'var(--sp-surface-container-low)',
+  1715→                          color: 'var(--sp-on-surface)',
+  1716→                          ringColor: 'var(--sp-primary)',
+  1717→                        }}
+  1718→                      />
+  1719→                    </div>
+  1720→
+  1721→                    <div>
+  1722→                      <label className="mb-1 block text-xs font-semibold" style={{ color: 'var(--sp-on-surface-variant)' }}>
+  1723→                        Address
+  1724→                      </label>
+  1725→                      <textarea
+  1726→                        value={address}
+  1727→                        onChange={(e) => setAddress(e.target.value)}
+  1728→                        placeholder="Enter your residential address"
+  1729→                        rows={3}
+  1730→                        className="w-full resize-none rounded-xl px-4 py-3 text-sm outline-none transition-shadow focus:ring-2"
+  1731→                        style={{
+  1732→                          backgroundColor: 'var(--sp-surface-container-low)',
+  1733→                          color: 'var(--sp-on-surface)',
+  1734→                          ringColor: 'var(--sp-primary)',
+  1735→                        }}
+  1736→                      />
+  1737→                    </div>
+  1738→                  </div>
+  1739→                </div>
+  1740→              )}
+  1741→
+  1742→              {/* Step 1: ID Document Upload */}
+  1743→              {step === 1 && (
+  1744→                <div className="space-y-4">
+  1745→                  <div>
+  1746→                    <h2 className="text-base font-bold mb-1" style={{ color: 'var(--sp-on-surface)' }}>
+  1747→                      Upload ID Document
+  1748→                    </h2>
+  1749→                    <p className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>
+  1750→                      Take a clear photo of your {idType} or upload from gallery.
+  1751→                    </p>
+  1752→                  </div>
+  1753→
+  1754→                  {!documentUploaded ? (
+  1755→                    <div className="space-y-4">
+  1756→                      <div
+  1757→                        className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed p-8"
+  1758→                        style={{ borderColor: 'var(--sp-outline-variant)', background: 'var(--sp-surface-container-low)' }}
+  1759→                      >
+  1760→                        <span className="ms mb-3" style={{ fontSize: 48, color: 'var(--sp-outline)' }}>
+  1761→                          badge
+  1762→                        </span>
+  1763→                        <p className="text-sm font-medium" style={{ color: 'var(--sp-on-surface)' }}>
+  1764→                          Document Preview
+  1765→                        </p>
+  1766→                        <p className="mt-1 text-xs text-center" style={{ color: 'var(--sp-on-surface-variant)' }}>
+  1767→                          Your uploaded document will appear here
+  1768→                        </p>
+  1769→                      </div>
+  1770→
+  1771→                      <div className="flex gap-3">
+  1772→                        <button
+  1773→                          onClick={() => {
+  1774→                            setDocumentUploaded(true);
+  1775→                            toast.success('Document uploaded successfully');
+  1776→                          }}
+  1777→                          className="touch-feedback flex flex-1 flex-col items-center gap-2 rounded-2xl p-4"
+  1778→                          style={{ backgroundColor: 'var(--sp-surface-container)' }}
+  1779→                        >
+  1780→                          <span className="ms ms-filled" style={{ fontSize: 28, color: 'var(--sp-primary)' }}>
+  1781→                            photo_camera
+  1782→                          </span>
+  1783→                          <span className="text-xs font-semibold" style={{ color: 'var(--sp-on-surface)' }}>
+  1784→                            Camera
+  1785→                          </span>
+  1786→                        </button>
+  1787→                        <button
+  1788→                          onClick={() => {
+  1789→                            setDocumentUploaded(true);
+  1790→                            toast.success('Document uploaded successfully');
+  1791→                          }}
+  1792→                          className="touch-feedback flex flex-1 flex-col items-center gap-2 rounded-2xl p-4"
+  1793→                          style={{ backgroundColor: 'var(--sp-surface-container)' }}
+  1794→                        >
+  1795→                          <span className="ms ms-filled" style={{ fontSize: 28, color: 'var(--sp-primary)' }}>
+  1796→                            photo_library
+  1797→                          </span>
+  1798→                          <span className="text-xs font-semibold" style={{ color: 'var(--sp-on-surface)' }}>
+  1799→                            Gallery
+  1800→                          </span>
+  1801→                        </button>
+  1802→                      </div>
+  1803→                    </div>
+  1804→                  ) : (
+  1805→                    <motion.div
+  1806→                      initial={{ opacity: 0, scale: 0.95 }}
+  1807→                      animate={{ opacity: 1, scale: 1 }}
+  1808→                    >
+  1809→                      <div
+  1810→                        className="flex flex-col items-center justify-center rounded-2xl p-6"
+  1811→                        style={{ backgroundColor: 'var(--sp-surface-container)' }}
+  1812→                      >
+  1813→                        <span className="ms ms-filled mb-3" style={{ fontSize: 48, color: 'var(--sp-secondary)' }}>
+  1814→                          check_circle
+  1815→                        </span>
+  1816→                        <p className="text-sm font-bold" style={{ color: 'var(--sp-on-surface)' }}>
+  1817→                          Document Uploaded
+  1818→                        </p>
+  1819→                        <p className="mt-1 text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>
+  1820→                          {idType} — {idNumber}
+  1821→                        </p>
+  1822→                        <button
+  1823→                          onClick={() => setDocumentUploaded(false)}
+  1824→                          className="touch-feedback mt-3 text-xs font-semibold underline"
+  1825→                          style={{ color: 'var(--sp-primary)' }}
+  1826→                        >
+  1827→                          Re-upload
+  1828→                        </button>
+  1829→                      </div>
+  1830→                    </motion.div>
+  1831→                  )}
+  1832→
+  1833→                  <div className="glass-card rounded-2xl p-4">
+  1834→                    <p className="text-xs font-semibold mb-2" style={{ color: 'var(--sp-on-surface)' }}>
+  1835→                      📋 Tips for a clear photo:
+  1836→                    </p>
+  1837→                    <ul className="space-y-1.5 text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>
+  1838→                      <li className="flex items-start gap-2">
+  1839→                        <span className="mt-0.5 h-1 w-1 shrink-0 rounded-full bg-[var(--sp-on-surface-variant)]" />
+  1840→                        Ensure all text is clearly visible
+  1841→                      </li>
+  1842→                      <li className="flex items-start gap-2">
+  1843→                        <span className="mt-0.5 h-1 w-1 shrink-0 rounded-full bg-[var(--sp-on-surface-variant)]" />
+  1844→                        Avoid glare and shadows
+  1845→                      </li>
+  1846→                      <li className="flex items-start gap-2">
+  1847→                        <span className="mt-0.5 h-1 w-1 shrink-0 rounded-full bg-[var(--sp-on-surface-variant)]" />
+  1848→                        All four corners must be in frame
+  1849→                      </li>
+  1850→                    </ul>
+  1851→                  </div>
+  1852→                </div>
+  1853→              )}
+  1854→
+  1855→              {/* Step 2: Selfie */}
+  1856→              {step === 2 && (
+  1857→                <div className="space-y-4">
+  1858→                  <div>
+  1859→                    <h2 className="text-base font-bold mb-1" style={{ color: 'var(--sp-on-surface)' }}>
+  1860→                      Take a Selfie
+  1861→                    </h2>
+  1862→                    <p className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>
+  1863→                      We need a selfie to verify your identity against your ID document.
+  1864→                    </p>
+  1865→                  </div>
+  1866→
+  1867→                  {!selfieTaken ? (
+  1868→                    <div className="space-y-4">
+  1869→                      <div
+  1870→                        className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed p-8"
+  1871→                        style={{ borderColor: 'var(--sp-outline-variant)', background: 'var(--sp-surface-container-low)' }}
+  1872→                      >
+  1873→                        {/* Face outline */}
+  1874→                        <div className="mb-4 flex h-32 w-32 items-center justify-center rounded-full border-2" style={{ borderColor: 'var(--sp-outline)' }}>
+  1875→                          <span className="ms" style={{ fontSize: 48, color: 'var(--sp-outline)' }}>
+  1876→                            face
+  1877→                          </span>
+  1878→                        </div>
+  1879→                        <p className="text-sm font-medium" style={{ color: 'var(--sp-on-surface)' }}>
+  1880→                          Position your face in the center
+  1881→                        </p>
+  1882→                      </div>
+  1883→
+  1884→                      <div className="glass-card rounded-2xl p-4">
+  1885→                        <p className="text-xs font-semibold mb-2" style={{ color: 'var(--sp-on-surface)' }}>
+  1886→                          📸 Selfie guidelines:
+  1887→                        </p>
+  1888→                        <ul className="space-y-1.5 text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>
+  1889→                          <li className="flex items-start gap-2">
+  1890→                            <span className="mt-0.5 h-1 w-1 shrink-0 rounded-full bg-[var(--sp-on-surface-variant)]" />
+  1891→                            Remove glasses, hats, and masks
+  1892→                          </li>
+  1893→                          <li className="flex items-start gap-2">
+  1894→                            <span className="mt-0.5 h-1 w-1 shrink-0 rounded-full bg-[var(--sp-on-surface-variant)]" />
+  1895→                            Ensure good, even lighting
+  1896→                          </li>
+  1897→                          <li className="flex items-start gap-2">
+  1898→                            <span className="mt-0.5 h-1 w-1 shrink-0 rounded-full bg-[var(--sp-on-surface-variant)]" />
+  1899→                            Look straight at the camera
+  1900→                          </li>
+  1901→                          <li className="flex items-start gap-2">
+  1902→                            <span className="mt-0.5 h-1 w-1 shrink-0 rounded-full bg-[var(--sp-on-surface-variant)]" />
+  1903→                            Keep a neutral expression
+  1904→                          </li>
+  1905→                        </ul>
+  1906→                      </div>
+  1907→
+  1908→                      <button
+  1909→                        onClick={() => {
+  1910→                          setSelfieTaken(true);
+  1911→                          toast.success('Selfie captured successfully');
+  1912→                        }}
+  1913→                        className="touch-feedback flex w-full items-center justify-center gap-2 rounded-2xl px-4 py-3.5 text-sm font-semibold text-white"
+  1914→                        style={{ backgroundColor: 'var(--sp-primary)' }}
+  1915→                      >
+  1916→                        <span className="ms ms-filled">photo_camera</span>
+  1917→                        Take Selfie
+  1918→                      </button>
+  1919→                    </div>
+  1920→                  ) : (
+  1921→                    <motion.div
+  1922→                      initial={{ opacity: 0, scale: 0.95 }}
+  1923→                      animate={{ opacity: 1, scale: 1 }}
+  1924→                      className="space-y-4"
+  1925→                    >
+  1926→                      <div
+  1927→                        className="flex flex-col items-center justify-center rounded-2xl p-6"
+  1928→                        style={{ backgroundColor: 'var(--sp-surface-container)' }}
+  1929→                      >
+  1930→                        <div className="mb-3 flex h-24 w-24 items-center justify-center rounded-full" style={{ background: 'var(--sp-surface-container-low)' }}>
+  1931→                          <span className="ms ms-filled" style={{ fontSize: 40, color: 'var(--sp-secondary)' }}>
+  1932→                            face
+  1933→                          </span>
+  1934→                        </div>
+  1935→                        <p className="text-sm font-bold" style={{ color: 'var(--sp-on-surface)' }}>
+  1936→                          Selfie Captured
+  1937→                        </p>
+  1938→                        <button
+  1939→                          onClick={() => setSelfieTaken(false)}
+  1940→                          className="touch-feedback mt-3 text-xs font-semibold underline"
+  1941→                          style={{ color: 'var(--sp-primary)' }}
+  1942→                        >
+  1943→                          Retake
+  1944→                        </button>
+  1945→                      </div>
+  1946→                    </motion.div>
+  1947→                  )}
+  1948→                </div>
+  1949→              )}
+  1950→
+  1951→              {/* Step 3: Verification Status */}
+  1952→              {step === 3 && (
+  1953→                <div className="flex flex-1 flex-col items-center justify-center space-y-4 py-8">
+  1954→                  <motion.div
+  1955→                    initial={{ scale: 0 }}
+  1956→                    animate={{ scale: 1 }}
+  1957→                    transition={{ type: 'spring', stiffness: 200, damping: 15, delay: 0.2 }}
+  1958→                  >
+  1959→                    <div
+  1960→                      className="flex h-28 w-28 items-center justify-center rounded-full"
+  1961→                      style={{ background: 'linear-gradient(135deg, var(--sp-primary), var(--sp-primary-container))' }}
+  1962→                    >
+  1963→                      <span className="ms ms-filled text-white" style={{ fontSize: 56 }}>
+  1964→                        hourglass_top
+  1965→                      </span>
+  1966→                    </div>
+  1967→                  </motion.div>
+  1968→
+  1969→                  <motion.div
+  1970→                    initial={{ opacity: 0, y: 20 }}
+  1971→                    animate={{ opacity: 1, y: 0 }}
+  1972→                    transition={{ delay: 0.4 }}
+  1973→                    className="text-center"
+  1974→                  >
+  1975→                    <h2 className="text-xl font-bold" style={{ color: 'var(--sp-on-surface)' }}>
+  1976→                      Under Review
+  1977→                    </h2>
+  1978→                    <p className="mt-2 max-w-xs text-sm leading-relaxed" style={{ color: 'var(--sp-on-surface-variant)' }}>
+  1979→                      Your identity documents have been submitted and are currently being reviewed. This usually takes 1-2 business days.
+  1980→                    </p>
+  1981→                  </motion.div>
+  1982→
+  1983→                  <motion.div
+  1984→                    initial={{ opacity: 0 }}
+  1985→                    animate={{ opacity: 1 }}
+  1986→                    transition={{ delay: 0.6 }}
+  1987→                    className="glass-card w-full rounded-2xl p-4"
+  1988→                  >
+  1989→                    <div className="space-y-3">
+  1990→                      <div className="flex items-center justify-between">
+  1991→                        <span className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>Full Name</span>
+  1992→                        <span className="text-xs font-semibold" style={{ color: 'var(--sp-on-surface)' }}>{fullName}</span>
+  1993→                      </div>
+  1994→                      <div className="flex items-center justify-between">
+  1995→                        <span className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>ID Type</span>
+  1996→                        <span className="text-xs font-semibold" style={{ color: 'var(--sp-on-surface)' }}>{idType}</span>
+  1997→                      </div>
+  1998→                      <div className="flex items-center justify-between">
+  1999→                        <span className="text-xs" style={{ color: 'var(--sp-on-surface-variant)' }}>ID Number</span>
+  2000→                        <span className="text-xs font-semibold" style={{ color: 'var(--sp-on-surface)' }}>{idNumber}</span>
+
+[showing lines 1-2000 of 2472; use offset=2001 with limit to continue reading]

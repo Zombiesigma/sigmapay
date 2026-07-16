@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo, useCallback, useRef, useEffect } from 'react';
+import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAppStore } from '@/store/useAppStore';
 import {
@@ -10,7 +10,7 @@ import {
   formatCurrency,
   generateRefId,
 } from '@/services/firebase';
-import type { UserProfile, SplitBill, SplitParticipant, Transaction } from '@/types';
+import type { UserProfile, SplitBill as SplitBillType, SplitParticipant, Transaction } from '@/types';
 import {
   AreaChart,
   Area,
@@ -34,112 +34,128 @@ const fadeInUp = {
   visible: (i: number) => ({
     opacity: 1,
     y: 0,
-    transition: { delay: i * 0.06, duration: 0.45, ease: [0.16, 1, 0.3, 1] },
+    transition: { delay: i * 0.05, duration: 0.45, ease: [0.16, 1, 0.3, 1] },
   }),
 };
 
 const staggerContainer = {
   hidden: {},
-  visible: { transition: { staggerChildren: 0.06 } },
+  visible: { transition: { staggerChildren: 0.05 } },
 };
 
 const scaleIn = {
-  hidden: { opacity: 0, scale: 0.9 },
+  hidden: { opacity: 0, scale: 0.92 },
   visible: { opacity: 1, scale: 1, transition: { duration: 0.35, ease: [0.16, 1, 0.3, 1] } },
 };
 
-// ─── Category Helpers ────────────────────────────────────────────────
+// ─── Helpers ─────────────────────────────────────────────────────────
 
-const CATEGORY_META: Record<string, { icon: string; color: string; bgColor: string; darkBgColor: string }> = {
-  food: { icon: 'restaurant', color: 'text-orange-600', bgColor: 'bg-orange-100', darkBgColor: 'dark:bg-orange-900/40' },
-  transport: { icon: 'directions_car', color: 'text-sky-600', bgColor: 'bg-sky-100', darkBgColor: 'dark:bg-sky-900/40' },
-  shopping: { icon: 'shopping_bag', color: 'text-pink-600', bgColor: 'bg-pink-100', darkBgColor: 'dark:bg-pink-900/40' },
-  entertainment: { icon: 'movie', color: 'text-purple-600', bgColor: 'bg-purple-100', darkBgColor: 'dark:bg-purple-900/40' },
-  bills: { icon: 'receipt_long', color: 'text-red-600', bgColor: 'bg-red-100', darkBgColor: 'dark:bg-red-900/40' },
-  health: { icon: 'local_hospital', color: 'text-emerald-600', bgColor: 'bg-emerald-100', darkBgColor: 'dark:bg-emerald-900/40' },
-  education: { icon: 'school', color: 'text-blue-600', bgColor: 'bg-blue-100', darkBgColor: 'dark:bg-blue-900/40' },
-  salary: { icon: 'account_balance', color: 'text-teal-600', bgColor: 'bg-teal-100', darkBgColor: 'dark:bg-teal-900/40' },
-  freelance: { icon: 'work', color: 'text-violet-600', bgColor: 'bg-violet-100', darkBgColor: 'dark:bg-violet-900/40' },
-  investment: { icon: 'trending_up', color: 'text-emerald-600', bgColor: 'bg-emerald-100', darkBgColor: 'dark:bg-emerald-900/40' },
-  transfer: { icon: 'swap_horiz', color: 'text-cyan-600', bgColor: 'bg-cyan-100', darkBgColor: 'dark:bg-cyan-900/40' },
-  topup: { icon: 'add_circle', color: 'text-green-600', bgColor: 'bg-green-100', darkBgColor: 'dark:bg-green-900/40' },
-  reward: { icon: 'card_giftcard', color: 'text-amber-600', bgColor: 'bg-amber-100', darkBgColor: 'dark:bg-amber-900/40' },
-  other: { icon: 'more_horiz', color: 'text-gray-600', bgColor: 'bg-gray-100', darkBgColor: 'dark:bg-gray-800' },
-};
+const PIE_COLORS = ['#2563eb', '#059669', '#7c3aed', '#f59e0b', '#ef4444', '#ec4899', '#06b6d4', '#f97316'];
 
-function getCategoryMeta(category: string) {
-  return CATEGORY_META[category] || CATEGORY_META.other;
+function relativeTime(dateStr: string): string {
+  const d = new Date(dateStr);
+  const now = new Date();
+  const diffMs = now.getTime() - d.getTime();
+  const diffMin = Math.floor(diffMs / 60000);
+  const diffHr = Math.floor(diffMs / 3600000);
+  const diffDay = Math.floor(diffMs / 86400000);
+  if (diffMin < 1) return 'Just now';
+  if (diffMin < 60) return `${diffMin}m ago`;
+  if (diffHr < 24) return `${diffHr}h ago`;
+  if (diffDay < 7) return `${diffDay}d ago`;
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
-function isExpenseType(type: Transaction['type']): boolean {
-  return ['transfer_out', 'payment', 'withdraw', 'qris', 'split_bill'].includes(type);
+function formatIdrInput(value: string): string {
+  const raw = value.replace(/\D/g, '');
+  if (!raw) return '';
+  return new Intl.NumberFormat('id-ID').format(Number(raw));
 }
 
-// ─── Recharts Color Palette ──────────────────────────────────────────
+function parseIdrInput(value: string): number {
+  const raw = value.replace(/\D/g, '');
+  return Number(raw) || 0;
+}
 
-const CHART_COLORS = ['#0040df', '#632ecd', '#006c4f', '#e8a317', '#ba1a1a', '#0891b2', '#db2777', '#65a30d', '#a16207', '#4f46e5'];
+function getCategoryColor(index: number): string {
+  return PIE_COLORS[index % PIE_COLORS.length];
+}
 
-const PIE_COLORS = ['#0040df', '#632ecd', '#006c4f', '#e8a317', '#ba1a1a', '#0891b2', '#db2777', '#65a30d'];
+// Custom Recharts tooltip styles
+function ChartTooltipStyle() {
+  return {
+    contentStyle: {
+      backgroundColor: 'var(--sp-surface-container-lowest, #ffffff)',
+      border: '1px solid var(--sp-outline-variant, #e2e8f0)',
+      borderRadius: '12px',
+      fontSize: '13px',
+      color: 'var(--sp-on-surface, #1e293b)',
+      boxShadow: 'var(--sp-shadow-2, 0 4px 12px rgba(0,0,0,0.08))',
+    },
+    itemStyle: { color: 'var(--sp-on-surface, #1e293b)' },
+    labelStyle: { color: 'var(--sp-on-surface, #1e293b)', fontWeight: 600 },
+  };
+}
 
-// ============================================================
+// ═══════════════════════════════════════════════════════════════════════
 // 1. SplitSelectFriendsScreen
-// ============================================================
+// ═══════════════════════════════════════════════════════════════════════
 
 export function SplitSelectFriendsScreen() {
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<UserProfile[]>([]);
+  const { goBack, setScreen, currentUser } = useAppStore();
+  const [query, setQuery] = useState('');
   const [selectedFriends, setSelectedFriends] = useState<UserProfile[]>([]);
+  const [searchResults, setSearchResults] = useState<UserProfile[]>([]);
   const [isSearching, setIsSearching] = useState(false);
-  const [hasSearched, setHasSearched] = useState(false);
-  const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const goBack = useAppStore((s) => s.goBack);
-  const setScreen = useAppStore((s) => s.setScreen);
-  const currentUser = useAppStore((s) => s.currentUser);
-
-  const handleSearch = useCallback((query: string) => {
-    setSearchQuery(query);
-    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
-
-    if (!query.trim()) {
+  const doSearch = useCallback(async (q: string) => {
+    if (q.trim().length < 2) {
       setSearchResults([]);
-      setHasSearched(false);
       return;
     }
-
     setIsSearching(true);
-    searchTimerRef.current = setTimeout(async () => {
-      try {
-        const results = await searchUsers(query.trim());
-        // Exclude current user
-        const filtered = results.filter((u) => u.uid !== currentUser?.uid);
-        setSearchResults(filtered);
-        setHasSearched(true);
-      } catch {
-        setSearchResults([]);
-        setHasSearched(true);
-      } finally {
-        setIsSearching(false);
-      }
-    }, 400);
-  }, [currentUser?.uid]);
+    setError(null);
+    try {
+      const results = await searchUsers(q.trim());
+      const filtered = results.filter(
+        (u) => u.uid !== currentUser?.uid && !selectedFriends.some((s) => s.uid === u.uid)
+      );
+      setSearchResults(filtered);
+    } catch {
+      setError('Failed to search users. Please try again.');
+      setSearchResults([]);
+    } finally {
+      setIsSearching(false);
+    }
+  }, [currentUser?.uid, selectedFriends]);
 
-  const toggleFriend = useCallback((friend: UserProfile) => {
-    setSelectedFriends((prev) => {
-      const exists = prev.find((f) => f.uid === friend.uid);
-      if (exists) return prev.filter((f) => f.uid !== friend.uid);
-      return [...prev, friend];
-    });
-  }, []);
+  useEffect(() => {
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => doSearch(query), 350);
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+    };
+  }, [query, doSearch]);
 
-  const isSelected = useCallback(
-    (uid: string) => selectedFriends.some((f) => f.uid === uid),
-    [selectedFriends],
+  const toggleFriend = useCallback(
+    (user: UserProfile) => {
+      setSelectedFriends((prev) =>
+        prev.some((f) => f.uid === user.uid)
+          ? prev.filter((f) => f.uid !== user.uid)
+          : [...prev, user]
+      );
+    },
+    []
   );
 
+  const removeFriend = useCallback((uid: string) => {
+    setSelectedFriends((prev) => prev.filter((f) => f.uid !== uid));
+  }, []);
+
   const handleContinue = () => {
-    if (selectedFriends.length === 0) return;
-    setScreen('split-configure', { friends: selectedFriends });
+    setScreen('split-configure', { selectedFriends });
   };
 
   return (
@@ -147,300 +163,841 @@ export function SplitSelectFriendsScreen() {
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="flex flex-col h-full bg-[var(--sp-surface)]"
+      className="min-h-screen"
+      style={{ background: 'var(--sp-background, #f8fafc)' }}
     >
       {/* Header */}
-      <div className="flex items-center justify-between px-4 pt-4 pb-2">
-        <button
+      <div className="glass-strong sticky top-0 z-20 px-4 py-3 flex items-center gap-3">
+        <motion.button
+          whileTap={{ scale: 0.9 }}
           onClick={goBack}
-          className="touch-feedback w-10 h-10 rounded-full bg-[var(--sp-surface-container)] flex items-center justify-center"
-          aria-label="Go back"
+          className="w-10 h-10 rounded-full flex items-center justify-center touch-feedback"
+          style={{ background: 'var(--sp-surface-container-high, #f1f5f9)' }}
         >
-          <span className="ms text-[var(--sp-on-surface)]">arrow_back</span>
-        </button>
-        <span className="font-semibold text-base text-[var(--sp-on-surface)]">Split Bill</span>
-        <button
-          onClick={() => setScreen('split-requests')}
-          className="touch-feedback w-10 h-10 rounded-full bg-[var(--sp-surface-container)] flex items-center justify-center"
-          aria-label="Split bill history"
-        >
-          <span className="ms text-[var(--sp-on-surface)]">history</span>
-        </button>
-      </div>
-
-      {/* Search Input */}
-      <div className="px-5 pt-4 pb-2">
-        <div className="relative">
-          <span className="ms absolute left-3 top-1/2 -translate-y-1/2 text-[var(--sp-on-surface-variant)] text-xl">
-            search
+          <span className="ms ms-filled" style={{ color: 'var(--sp-on-surface, #1e293b)' }}>
+            arrow_back
           </span>
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => handleSearch(e.target.value)}
-            placeholder="Search by name or email..."
-            className="w-full pl-11 pr-4 py-3 rounded-2xl bg-[var(--sp-surface-container-low)] border border-[var(--sp-outline-variant)] text-[var(--sp-on-surface)] placeholder:text-[var(--sp-on-surface-variant)] text-sm focus:outline-none focus:ring-2 focus:ring-[var(--sp-primary)]/30 focus:border-[var(--sp-primary)]/50 transition-all"
-          />
-          {isSearching && (
-            <div className="absolute right-3 top-1/2 -translate-y-1/2">
-              <div className="w-5 h-5 border-2 border-[var(--sp-primary)] border-t-transparent rounded-full animate-spin" />
-            </div>
-          )}
-        </div>
+        </motion.button>
+        <h1
+          className="text-lg font-semibold"
+          style={{ color: 'var(--sp-on-surface, #1e293b)' }}
+        >
+          Split Bill
+        </h1>
       </div>
 
-      {/* Search Results */}
-      <div className="flex-1 overflow-y-auto custom-scrollbar px-5 pb-4">
-        {hasSearched && searchResults.length === 0 && !isSearching && (
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="flex flex-col items-center justify-center py-20"
-          >
-            <div className="w-20 h-20 rounded-full bg-[var(--sp-surface-container)] flex items-center justify-center mb-4">
-              <span className="ms text-[var(--sp-on-surface-variant)] text-4xl">person_off</span>
-            </div>
-            <p className="text-sm font-medium text-[var(--sp-on-surface)]">No users found</p>
-            <p className="text-xs text-[var(--sp-on-surface-variant)] mt-1">Try a different name or email</p>
-          </motion.div>
-        )}
+      <div className="px-4 pt-4 pb-32 max-w-lg mx-auto space-y-4">
+        {/* Search bar */}
+        <motion.div custom={0} variants={fadeInUp} initial="hidden" animate="visible">
+          <div className="relative">
+            <span
+              className="ms absolute left-3 top-1/2 -translate-y-1/2 text-xl"
+              style={{ color: 'var(--sp-on-surface-variant, #64748b)' }}
+            >
+              search
+            </span>
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search by name or email..."
+              className="input-premium w-full pl-11 pr-4 py-3.5 rounded-2xl text-sm outline-none"
+              style={{ background: 'var(--sp-surface-container-lowest, #fff)' }}
+            />
+            {isSearching && (
+              <div className="absolute right-3 top-1/2 -translate-y-1/2">
+                <div className="w-5 h-5 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+              </div>
+            )}
+          </div>
+        </motion.div>
 
-        {!hasSearched && !searchQuery.trim() && (
+        {/* Selected friends chips */}
+        <AnimatePresence mode="popLayout">
+          {selectedFriends.length > 0 && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              className="space-y-2"
+            >
+              <p
+                className="text-xs font-medium uppercase tracking-wider"
+                style={{ color: 'var(--sp-on-surface-variant, #64748b)' }}
+              >
+                Selected ({selectedFriends.length})
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <AnimatePresence mode="popLayout">
+                  {selectedFriends.map((friend) => (
+                    <motion.div
+                      key={friend.uid}
+                      layout
+                      initial={{ opacity: 0, scale: 0.8 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.8 }}
+                      className="flex items-center gap-2 pl-1 pr-3 py-1 rounded-full shadow-medium"
+                      style={{
+                        background: 'var(--sp-primary, #2563eb)',
+                        color: '#fff',
+                      }}
+                    >
+                      <div className="w-6 h-6 rounded-full bg-white/20 flex items-center justify-center text-xs font-bold">
+                        {friend.fullName.charAt(0).toUpperCase()}
+                      </div>
+                      <span className="text-sm font-medium max-w-[120px] truncate">
+                        {friend.fullName}
+                      </span>
+                      <button
+                        onClick={() => removeFriend(friend.uid)}
+                        className="ml-0.5 touch-feedback"
+                      >
+                        <span className="ms text-base">close</span>
+                      </button>
+                    </motion.div>
+                  ))}
+                </AnimatePresence>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Error state */}
+        <AnimatePresence>
+          {error && (
+            <motion.div
+              initial={{ opacity: 0, y: -10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              className="card-premium rounded-2xl p-4 flex items-center gap-3"
+            >
+              <span className="ms text-amber-500 text-xl">warning</span>
+              <p className="text-sm" style={{ color: 'var(--sp-on-surface, #1e293b)' }}>
+                {error}
+              </p>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Search results */}
+        {!isSearching && query.trim().length >= 2 && searchResults.length === 0 && !error && (
           <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="flex flex-col items-center justify-center py-20"
+            custom={1}
+            variants={fadeInUp}
+            initial="hidden"
+            animate="visible"
+            className="flex flex-col items-center justify-center py-16 text-center"
           >
-            <div className="w-20 h-20 rounded-full bg-[var(--sp-surface-container)] flex items-center justify-center mb-4">
-              <span className="ms text-[var(--sp-on-surface-variant)] text-4xl">group_add</span>
-            </div>
-            <p className="text-sm font-medium text-[var(--sp-on-surface)]">Search for friends</p>
-            <p className="text-xs text-[var(--sp-on-surface-variant)] mt-1 text-center max-w-[240px]">
-              Enter a name or email to find people to split the bill with
+            <span
+              className="ms text-5xl mb-3"
+              style={{ color: 'var(--sp-on-surface-variant, #94a3b8)' }}
+            >
+              person_search
+            </span>
+            <p
+              className="text-base font-medium"
+              style={{ color: 'var(--sp-on-surface, #475569)' }}
+            >
+              No users found
+            </p>
+            <p
+              className="text-sm mt-1"
+              style={{ color: 'var(--sp-on-surface-variant, #94a3b8)' }}
+            >
+              Try a different name or email address
             </p>
           </motion.div>
         )}
 
-        <AnimatePresence mode="popLayout">
-          {searchResults.map((user, index) => (
-            <motion.button
+        <motion.div
+          variants={staggerContainer}
+          initial="hidden"
+          animate="visible"
+          className="space-y-3"
+        >
+          {searchResults.map((user, i) => (
+            <motion.div
               key={user.uid}
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, x: -40 }}
-              transition={{ delay: index * 0.04, duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+              custom={i}
+              variants={fadeInUp}
               onClick={() => toggleFriend(user)}
-              className={`touch-feedback w-full flex items-center gap-3 p-3 rounded-2xl mb-2 transition-colors ${
-                isSelected(user.uid)
-                  ? 'bg-[var(--sp-primary-container)]/10 border border-[var(--sp-primary)]/20'
-                  : 'bg-[var(--sp-surface-container-low)] border border-transparent hover:bg-[var(--sp-surface-container)]'
-              }`}
+              className="card-premium rounded-2xl p-4 flex items-center gap-3 cursor-pointer hover-lift touch-feedback"
+              style={{
+                borderColor: selectedFriends.some((f) => f.uid === user.uid)
+                  ? 'var(--sp-primary, #2563eb)'
+                  : undefined,
+              }}
             >
               {/* Avatar */}
               <div
-                className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 text-sm font-semibold ${
-                  isSelected(user.uid)
-                    ? 'bg-[var(--sp-primary)] text-white'
-                    : 'bg-[var(--sp-surface-container-high)] text-[var(--sp-on-surface)]'
-                }`}
+                className="w-11 h-11 rounded-full flex items-center justify-center text-base font-bold shrink-0"
+                style={{
+                  background: selectedFriends.some((f) => f.uid === user.uid)
+                    ? 'var(--sp-primary, #2563eb)'
+                    : 'var(--sp-surface-container-high, #f1f5f9)',
+                  color: selectedFriends.some((f) => f.uid === user.uid)
+                    ? '#fff'
+                    : 'var(--sp-on-surface, #1e293b)',
+                }}
               >
-                {user.avatarUrl ? (
-                  <img
-                    src={user.avatarUrl}
-                    alt={user.fullName}
-                    className="w-full h-full rounded-full object-cover"
-                  />
-                ) : (
-                  user.fullName
-                    .split(' ')
-                    .map((n) => n[0])
-                    .join('')
-                    .toUpperCase()
-                    .slice(0, 2)
-                )}
+                {user.fullName.charAt(0).toUpperCase()}
               </div>
 
-              {/* Name & Email */}
-              <div className="flex-1 text-left min-w-0">
-                <p className="text-sm font-medium text-[var(--sp-on-surface)] truncate">{user.fullName}</p>
-                <p className="text-xs text-[var(--sp-on-surface-variant)] truncate">{user.email}</p>
+              <div className="flex-1 min-w-0">
+                <p
+                  className="text-sm font-semibold truncate"
+                  style={{ color: 'var(--sp-on-surface, #1e293b)' }}
+                >
+                  {user.fullName}
+                </p>
+                <p
+                  className="text-xs truncate mt-0.5"
+                  style={{ color: 'var(--sp-on-surface-variant, #64748b)' }}
+                >
+                  {user.email}
+                </p>
               </div>
 
-              {/* Checkbox */}
-              <div
-                className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center shrink-0 transition-all ${
-                  isSelected(user.uid)
-                    ? 'bg-[var(--sp-primary)] border-[var(--sp-primary)]'
-                    : 'border-[var(--sp-outline-variant)]'
-                }`}
-              >
-                {isSelected(user.uid) && (
-                  <motion.span
-                    initial={{ scale: 0 }}
-                    animate={{ scale: 1 }}
-                    className="ms-filled text-white text-base"
-                    style={{ fontSize: 16 }}
-                  >
-                    check
-                  </motion.span>
-                )}
-              </div>
-            </motion.button>
+              {selectedFriends.some((f) => f.uid === user.uid) ? (
+                <div
+                  className="w-7 h-7 rounded-full flex items-center justify-center"
+                  style={{ background: 'var(--sp-primary, #2563eb)' }}
+                >
+                  <span className="ms text-white text-lg">check</span>
+                </div>
+              ) : (
+                <div
+                  className="w-7 h-7 rounded-full border-2"
+                  style={{ borderColor: 'var(--sp-outline, #cbd5e1)' }}
+                />
+              )}
+            </motion.div>
           ))}
-        </AnimatePresence>
-      </div>
+        </motion.div>
 
-      {/* Selected Count Badge & Continue Button */}
-      <AnimatePresence>
-        {selectedFriends.length > 0 && (
+        {/* Empty / initial state */}
+        {query.trim().length < 2 && (
           <motion.div
-            initial={{ y: 80, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={{ y: 80, opacity: 0 }}
-            transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-            className="px-5 pb-6 pt-3"
+            custom={1}
+            variants={fadeInUp}
+            initial="hidden"
+            animate="visible"
+            className="flex flex-col items-center justify-center py-20 text-center"
           >
-            {/* Selected count pill */}
-            <div className="flex items-center justify-center mb-3">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--sp-primary-container)]/10">
-                <span className="ms-filled text-[var(--sp-primary)]" style={{ fontSize: 16 }}>
-                  group
-                </span>
-                <span className="text-xs font-semibold text-[var(--sp-primary)]">
-                  {selectedFriends.length} friend{selectedFriends.length > 1 ? 's' : ''} selected
-                </span>
-              </div>
-            </div>
-
-            {/* Continue Button */}
-            <button
-              onClick={handleContinue}
-              className="touch-feedback w-full py-3.5 rounded-2xl bg-[var(--sp-primary)] text-[var(--sp-on-primary)] font-semibold text-sm standard-shadow active:opacity-90 transition-opacity"
+            <div
+              className="w-20 h-20 rounded-3xl flex items-center justify-center mb-4 shadow-medium"
+              style={{ background: 'var(--sp-surface-container-high, #f1f5f9)' }}
             >
-              Continue
-            </button>
+              <span className="ms text-4xl" style={{ color: 'var(--sp-primary, #2563eb)' }}>
+                group_add
+              </span>
+            </div>
+            <p
+              className="text-base font-semibold"
+              style={{ color: 'var(--sp-on-surface, #1e293b)' }}
+            >
+              Add friends to split with
+            </p>
+            <p
+              className="text-sm mt-1 max-w-[260px]"
+              style={{ color: 'var(--sp-on-surface-variant, #64748b)' }}
+            >
+              Search for people by their name or email address to add them to your split bill
+            </p>
           </motion.div>
         )}
-      </AnimatePresence>
+      </div>
+
+      {/* Bottom button */}
+      <div className="fixed bottom-0 left-0 right-0 p-4 pb-8 max-w-lg mx-auto" style={{ background: 'linear-gradient(to top, var(--sp-background, #f8fafc) 70%, transparent)' }}>
+        <motion.button
+          whileTap={{ scale: 0.97 }}
+          onClick={handleContinue}
+          disabled={selectedFriends.length === 0}
+          className="btn-primary w-full py-4 rounded-2xl text-base font-semibold shadow-premium disabled:opacity-40 disabled:pointer-events-none flex items-center justify-center gap-2"
+        >
+          Continue
+          <span className="ms text-lg">arrow_forward</span>
+        </motion.button>
+      </div>
     </motion.div>
   );
 }
 
-// ============================================================
+// ═══════════════════════════════════════════════════════════════════════
 // 2. SplitConfigureScreen
-// ============================================================
+// ═══════════════════════════════════════════════════════════════════════
 
-interface FriendAmount {
-  uid: string;
-  name: string;
-  email: string;
-  avatarUrl: string;
-  amount: string;
-}
+type SplitType = 'equal' | 'custom' | 'percentage';
 
 export function SplitConfigureScreen() {
-  const goBack = useAppStore((s) => s.goBack);
-  const setScreen = useAppStore((s) => s.setScreen);
-  const navigationData = useAppStore((s) => s.navigationData);
-  const currentUser = useAppStore((s) => s.currentUser);
-  const wallets = useAppStore((s) => s.wallets);
+  const { goBack, setScreen, navigationData, wallets, currentUser } = useAppStore();
+  const selectedFriends = (navigationData?.selectedFriends as UserProfile[]) || [];
 
-  const friends = (navigationData?.friends as UserProfile[]) || [];
+  const [title, setTitle] = useState('');
+  const [amountStr, setAmountStr] = useState('');
+  const [splitType, setSplitType] = useState<SplitType>('equal');
+  const [customAmounts, setCustomAmounts] = useState<Record<string, string>>({});
+  const [percentages, setPercentages] = useState<Record<string, string>>({});
+  const [isCreating, setIsCreating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const [title, setTitle] = useState('Friday Dinner at The Bistro');
-  const [totalAmount, setTotalAmount] = useState('');
-  const [isEquallySplit, setIsEquallySplit] = useState(true);
-  const [friendAmounts, setFriendAmounts] = useState<FriendAmount[]>([]);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const totalAmount = parseIdrInput(amountStr);
+  const defaultWallet = wallets.find((w) => w.isDefault) || wallets[0];
 
-  // Initialize friend amounts
-  useEffect(() => {
-    setFriendAmounts(
-      friends.map((f) => ({
-        uid: f.uid,
-        name: f.fullName,
-        email: f.email,
-        avatarUrl: f.avatarUrl || '',
-        amount: '0',
-      })),
-    );
-  }, [friends]);
+  const splitTabs: { key: SplitType; label: string; icon: string }[] = [
+    { key: 'equal', label: 'Equal', icon: 'equalizer' },
+    { key: 'custom', label: 'Custom', icon: 'edit' },
+    { key: 'percentage', label: 'Percentage', icon: 'percent' },
+  ];
 
-  const total = parseFloat(totalAmount) || 0;
-  const totalParticipants = friendAmounts.length + 1; // friends + "You"
+  // Equal split amounts
+  const equalPerPerson = useMemo(() => {
+    if (totalAmount <= 0 || selectedFriends.length === 0) return 0;
+    return Math.floor(totalAmount / (selectedFriends.length + 1));
+  }, [totalAmount, selectedFriends.length]);
 
-  // Equal split per person
-  const equalShare = totalParticipants > 0 ? total / totalParticipants : 0;
-  const yourShare = isEquallySplit ? equalShare : parseFloat(friendAmounts[0]?.amount || '0') || 0;
+  // Custom amounts sum
+  const customSum = useMemo(() => {
+    return Object.values(customAmounts).reduce((sum, v) => sum + parseIdrInput(v), 0);
+  }, [customAmounts]);
 
-  // Total distributed (friends' amounts + your share)
-  const friendsTotalDistributed = friendAmounts.reduce((sum, f) => sum + (parseFloat(f.amount) || 0), 0);
-  const totalDistributed = isEquallySplit ? equalShare * totalParticipants : friendsTotalDistributed + yourShare;
-  const remaining = total - totalDistributed;
+  // Percentage sum
+  const percentageSum = useMemo(() => {
+    return Object.values(percentages).reduce((sum, v) => sum + (Number(v) || 0), 0);
+  }, [percentages]);
 
-  // For custom split: auto-balance remainder on "You"
-  const effectiveYourShare = isEquallySplit ? equalShare : Math.max(0, total - friendsTotalDistributed);
+  // Compute each participant's final share
+  const shares = useMemo(() => {
+    const result: { friend: UserProfile; amount: number; label: string }[] = [];
+    selectedFriends.forEach((friend) => {
+      if (splitType === 'equal') {
+        result.push({ friend, amount: equalPerPerson, label: formatCurrency(equalPerPerson) });
+      } else if (splitType === 'custom') {
+        const amt = parseIdrInput(customAmounts[friend.uid] || '0');
+        result.push({ friend, amount: amt, label: formatCurrency(amt) });
+      } else {
+        const pct = Number(percentages[friend.uid] || '0');
+        const amt = Math.round((pct / 100) * totalAmount);
+        result.push({ friend, amount: amt, label: `${pct}% = ${formatCurrency(amt)}` });
+      }
+    });
+    return result;
+  }, [selectedFriends, splitType, equalPerPerson, customAmounts, percentages, totalAmount]);
 
-  // Handle equal split toggle
-  const handleToggleSplit = useCallback(() => {
-    if (isEquallySplit) {
-      // Switching to custom — keep current equal amounts
-      setIsEquallySplit(false);
-    } else {
-      // Switching to equal
-      setIsEquallySplit(true);
-    }
-  }, [isEquallySplit]);
+  const creatorShare = useMemo(() => {
+    if (splitType === 'equal') return totalAmount - equalPerPerson * selectedFriends.length;
+    if (splitType === 'custom') return Math.max(0, totalAmount - customSum);
+    return Math.max(0, totalAmount - shares.reduce((s, r) => s + r.amount, 0));
+  }, [totalAmount, splitType, equalPerPerson, selectedFriends.length, customSum, shares]);
 
-  // Update individual friend amount (custom mode)
-  const handleAmountChange = useCallback((uid: string, value: string) => {
-    const cleaned = value.replace(/[^0-9.]/g, '');
-    setFriendAmounts((prev) => prev.map((f) => (f.uid === uid ? { ...f, amount: cleaned } : f)));
-  }, []);
+  const canCreate = useMemo(() => {
+    if (!title.trim() || totalAmount <= 0 || selectedFriends.length === 0) return false;
+    if (splitType === 'custom') return customSum <= totalAmount;
+    if (splitType === 'percentage') return Math.abs(percentageSum - 100) < 0.01;
+    return true;
+  }, [title, totalAmount, selectedFriends, splitType, customSum, percentageSum]);
 
-  const handleSubmit = async () => {
-    if (!title.trim() || total <= 0 || friends.length === 0) return;
+  const handleCreate = async () => {
+    if (!canCreate || !currentUser || !defaultWallet) return;
+    setIsCreating(true);
+    setError(null);
 
-    setIsSubmitting(true);
     try {
-      const participants: SplitParticipant[] = [
-        {
-          userId: currentUser?.uid || '',
-          name: 'You',
-          email: currentUser?.email || '',
-          avatarUrl: currentUser?.avatarUrl || '',
-          amount: isEquallySplit ? equalShare : effectiveYourShare,
-          status: 'paid',
-          paidAt: new Date().toISOString(),
-        },
-        ...friendAmounts.map((f) => ({
-          userId: f.uid,
-          name: f.name,
-          email: f.email,
-          avatarUrl: f.avatarUrl,
-          amount: isEquallySplit ? equalShare : parseFloat(f.amount) || 0,
-          status: 'pending' as const,
-        })),
-      ];
+      const participants: SplitParticipant[] = shares.map((s) => ({
+        userId: s.friend.uid,
+        name: s.friend.fullName,
+        email: s.friend.email,
+        avatarUrl: s.friend.avatarUrl,
+        amount: s.amount,
+        status: 'pending',
+      }));
 
-      const defaultWallet = wallets.find((w) => w.isDefault) || wallets[0];
-
-      await createSplitBill({
-        createdBy: currentUser?.uid || '',
+      const bill = await createSplitBill({
+        createdBy: currentUser.uid,
         title: title.trim(),
-        totalAmount: total,
-        currency: defaultWallet?.currency || 'IDR',
-        splitType: isEquallySplit ? 'equal' : 'custom',
+        totalAmount,
+        currency: 'IDR',
+        splitType,
         participants,
         status: 'active',
       });
 
+      // Create a transaction record for the split bill
+      await createTransaction({
+        userId: currentUser.uid,
+        type: 'split_bill',
+        amount: creatorShare,
+        currency: 'IDR',
+        description: `Split: ${title.trim()}`,
+        category: 'split_bill',
+        walletId: defaultWallet.id,
+        walletType: defaultWallet.type,
+        status: 'completed',
+        referenceId: generateRefId(),
+      });
+
       setScreen('split-requests');
     } catch {
-      // Handle error silently for now
+      setError('Failed to create split bill. Please try again.');
     } finally {
-      setIsSubmitting(false);
+      setIsCreating(false);
     }
+  };
+
+  // No friends? go back
+  useEffect(() => {
+    if (selectedFriends.length === 0) {
+      goBack();
+    }
+  }, [selectedFriends.length, goBack]);
+
+  if (selectedFriends.length === 0) return null;
+
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      className="min-h-screen"
+      style={{ background: 'var(--sp-background, #f8fafc)' }}
+    >
+      {/* Header */}
+      <div className="glass-strong sticky top-0 z-20 px-4 py-3 flex items-center gap-3">
+        <motion.button
+          whileTap={{ scale: 0.9 }}
+          onClick={goBack}
+          className="w-10 h-10 rounded-full flex items-center justify-center touch-feedback"
+          style={{ background: 'var(--sp-surface-container-high, #f1f5f9)' }}
+        >
+          <span className="ms ms-filled" style={{ color: 'var(--sp-on-surface, #1e293b)' }}>
+            arrow_back
+          </span>
+        </motion.button>
+        <h1
+          className="text-lg font-semibold"
+          style={{ color: 'var(--sp-on-surface, #1e293b)' }}
+        >
+          Configure Split
+        </h1>
+      </div>
+
+      <div className="px-4 pt-4 pb-32 max-w-lg mx-auto space-y-5">
+        {/* Title input */}
+        <motion.div custom={0} variants={fadeInUp} initial="hidden" animate="visible">
+          <label
+            className="block text-xs font-medium uppercase tracking-wider mb-2"
+            style={{ color: 'var(--sp-on-surface-variant, #64748b)' }}
+          >
+            Bill Title
+          </label>
+          <input
+            type="text"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="e.g. Dinner at Sushi Tei"
+            className="input-premium w-full px-4 py-3.5 rounded-2xl text-sm outline-none"
+            style={{ background: 'var(--sp-surface-container-lowest, #fff)' }}
+          />
+        </motion.div>
+
+        {/* Amount input */}
+        <motion.div custom={1} variants={fadeInUp} initial="hidden" animate="visible">
+          <label
+            className="block text-xs font-medium uppercase tracking-wider mb-2"
+            style={{ color: 'var(--sp-on-surface-variant, #64748b)' }}
+          >
+            Total Amount
+          </label>
+          <div
+            className="card-premium rounded-2xl p-4 flex items-center gap-3"
+          >
+            <span
+              className="text-xl font-bold"
+              style={{ color: 'var(--sp-primary, #2563eb)' }}
+            >
+              Rp
+            </span>
+            <input
+              type="text"
+              inputMode="numeric"
+              value={amountStr}
+              onChange={(e) => setAmountStr(formatIdrInput(e.target.value))}
+              placeholder="0"
+              className="flex-1 bg-transparent text-2xl font-bold outline-none"
+              style={{ color: 'var(--sp-on-surface, #1e293b)' }}
+            />
+          </div>
+        </motion.div>
+
+        {/* Split type tabs */}
+        <motion.div custom={2} variants={fadeInUp} initial="hidden" animate="visible">
+          <label
+            className="block text-xs font-medium uppercase tracking-wider mb-2"
+            style={{ color: 'var(--sp-on-surface-variant, #64748b)' }}
+          >
+            Split Type
+          </label>
+          <div
+            className="card-premium rounded-2xl p-1.5 flex"
+          >
+            {splitTabs.map((tab) => (
+              <button
+                key={tab.key}
+                onClick={() => setSplitType(tab.key)}
+                className="flex-1 py-2.5 rounded-xl text-sm font-medium flex items-center justify-center gap-1.5 transition-all touch-feedback"
+                style={{
+                  background:
+                    splitType === tab.key
+                      ? 'var(--sp-primary, #2563eb)'
+                      : 'transparent',
+                  color:
+                    splitType === tab.key
+                      ? '#fff'
+                      : 'var(--sp-on-surface-variant, #64748b)',
+                }}
+              >
+                <span className="ms text-lg">{tab.icon}</span>
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </motion.div>
+
+        {/* Equal split info */}
+        {splitType === 'equal' && totalAmount > 0 && (
+          <motion.div
+            custom={3}
+            variants={scaleIn}
+            initial="hidden"
+            animate="visible"
+            className="card-premium rounded-2xl p-4 text-center"
+          >
+            <p
+              className="text-xs uppercase tracking-wider mb-1"
+              style={{ color: 'var(--sp-on-surface-variant, #64748b)' }}
+            >
+              Each person pays
+            </p>
+            <p
+              className="text-3xl font-bold"
+              style={{ color: 'var(--sp-primary, #2563eb)' }}
+            >
+              {formatCurrency(equalPerPerson)}
+            </p>
+            <p
+              className="text-xs mt-2"
+              style={{ color: 'var(--sp-on-surface-variant, #64748b)' }}
+            >
+              Split among {selectedFriends.length + 1} people (including you)
+            </p>
+          </motion.div>
+        )}
+
+        {/* Custom amount inputs */}
+        {splitType === 'custom' && (
+          <motion.div
+            variants={staggerContainer}
+            initial="hidden"
+            animate="visible"
+            className="space-y-3"
+          >
+            {selectedFriends.map((friend, i) => (
+              <motion.div
+                key={friend.uid}
+                custom={i}
+                variants={fadeInUp}
+                className="card-premium rounded-2xl p-4 flex items-center gap-3"
+              >
+                <div
+                  className="w-9 h-9 rounded-full flex items-center justify-center text-sm font-bold shrink-0"
+                  style={{ background: 'var(--sp-surface-container-high, #f1f5f9)', color: 'var(--sp-on-surface, #1e293b)' }}
+                >
+                  {friend.fullName.charAt(0).toUpperCase()}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium truncate" style={{ color: 'var(--sp-on-surface, #1e293b)' }}>
+                    {friend.fullName}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <span className="text-sm font-medium" style={{ color: 'var(--sp-primary, #2563eb)' }}>Rp</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={customAmounts[friend.uid] || ''}
+                    onChange={(e) =>
+                      setCustomAmounts((prev) => ({
+                        ...prev,
+                        [friend.uid]: formatIdrInput(e.target.value),
+                      }))
+                    }
+                    placeholder="0"
+                    className="w-28 text-right bg-transparent text-sm font-semibold outline-none"
+                    style={{ color: 'var(--sp-on-surface, #1e293b)' }}
+                  />
+                </div>
+              </motion.div>
+            ))}
+            {customSum > totalAmount && totalAmount > 0 && (
+              <motion.p
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                className="text-xs text-red-500 text-center flex items-center justify-center gap-1"
+              >
+                <span className="ms text-base">error</span>
+                Total exceeds bill amount by {formatCurrency(customSum - totalAmount)}
+              </motion.p>
+            )}
+          </motion.div>
+        )}
+
+        {/* Percentage inputs */}
+        {splitType === 'percentage' && (
+          <motion.div
+            variants={staggerContainer}
+            initial="hidden"
+            animate="visible"
+            className="space-y-3"
+          >
+            {selectedFriends.map((friend, i) => (
+              <motion.div
+                key={friend.uid}
+                custom={i}
+                variants={fadeInUp}
+                className="card-premium rounded-2xl p-4 flex items-center gap-3"
+              >
+                <div
+                  className="w-9 h-9 rounded-full flex items-center justify-center text-sm font-bold shrink-0"
+                  style={{ background: 'var(--sp-surface-container-high, #f1f5f9)', color: 'var(--sp-on-surface, #1e293b)' }}
+                >
+                  {friend.fullName.charAt(0).toUpperCase()}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium truncate" style={{ color: 'var(--sp-on-surface, #1e293b)' }}>
+                    {friend.fullName}
+                  </p>
+                  <p className="text-xs mt-0.5" style={{ color: 'var(--sp-on-surface-variant, #64748b)' }}>
+                    {formatCurrency(Math.round(((Number(percentages[friend.uid]) || 0) / 100) * totalAmount))}
+                  </p>
+                </div>
+                <div className="flex items-center gap-0.5 shrink-0">
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min="0"
+                    max="100"
+                    value={percentages[friend.uid] || ''}
+                    onChange={(e) =>
+                      setPercentages((prev) => ({
+                        ...prev,
+                        [friend.uid]: e.target.value,
+                      }))
+                    }
+                    placeholder="0"
+                    className="w-16 text-right bg-transparent text-sm font-semibold outline-none"
+                    style={{ color: 'var(--sp-on-surface, #1e293b)' }}
+                  />
+                  <span className="text-sm font-medium" style={{ color: 'var(--sp-on-surface-variant, #64748b)' }}>%</span>
+                </div>
+              </motion.div>
+            ))}
+            {/* Percentage bar */}
+            {totalAmount > 0 && (
+              <motion.div
+                custom={selectedFriends.length}
+                variants={fadeInUp}
+                initial="hidden"
+                animate="visible"
+                className="card-premium rounded-2xl p-4"
+              >
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs font-medium" style={{ color: 'var(--sp-on-surface-variant, #64748b)' }}>
+                    Total Allocation
+                  </span>
+                  <span
+                    className="text-sm font-bold"
+                    style={{
+                      color: Math.abs(percentageSum - 100) < 0.01
+                        ? 'var(--sp-primary, #2563eb)'
+                        : '#ef4444',
+                    }}
+                  >
+                    {percentageSum}% / 100%
+                  </span>
+                </div>
+                <div
+                  className="w-full h-2.5 rounded-full overflow-hidden"
+                  style={{ background: 'var(--sp-surface-container-high, #f1f5f9)' }}
+                >
+                  <motion.div
+                    className="h-full rounded-full"
+                    style={{
+                      width: `${Math.min(percentageSum, 100)}%`,
+                      background: Math.abs(percentageSum - 100) < 0.01
+                        ? 'var(--sp-primary, #2563eb)'
+                        : '#ef4444',
+                    }}
+                    initial={{ width: 0 }}
+                    animate={{ width: `${Math.min(percentageSum, 100)}%` }}
+                    transition={{ duration: 0.3 }}
+                  />
+                </div>
+                {Math.abs(percentageSum - 100) >= 0.01 && percentageSum > 0 && (
+                  <p className="text-xs text-red-500 mt-2 flex items-center gap-1">
+                    <span className="ms text-sm">info</span>
+                    Percentages must total exactly 100%. Your share: {Math.max(0, 100 - percentageSum)}%
+                  </p>
+                )}
+              </motion.div>
+            )}
+          </motion.div>
+        )}
+
+        {/* Summary */}
+        {totalAmount > 0 && (
+          <motion.div
+            custom={4}
+            variants={fadeInUp}
+            initial="hidden"
+            animate="visible"
+            className="card-premium rounded-2xl p-4 space-y-3"
+          >
+            <h3
+              className="text-sm font-semibold"
+              style={{ color: 'var(--sp-on-surface, #1e293b)' }}
+            >
+              Summary
+            </h3>
+            {shares.map((s) => (
+              <div
+                key={s.friend.uid}
+                className="flex items-center justify-between py-1"
+              >
+                <div className="flex items-center gap-2.5">
+                  <div
+                    className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold"
+                    style={{ background: 'var(--sp-surface-container-high, #f1f5f9)', color: 'var(--sp-on-surface, #1e293b)' }}
+                  >
+                    {s.friend.fullName.charAt(0).toUpperCase()}
+                  </div>
+                  <span className="text-sm" style={{ color: 'var(--sp-on-surface, #1e293b)' }}>
+                    {s.friend.fullName}
+                  </span>
+                </div>
+                <span className="text-sm font-semibold" style={{ color: 'var(--sp-on-surface, #1e293b)' }}>
+                  {s.label}
+                </span>
+              </div>
+            ))}
+            <div
+              className="border-t pt-2 flex items-center justify-between"
+              style={{ borderColor: 'var(--sp-outline-variant, #e2e8f0)' }}
+            >
+              <span className="text-sm font-medium" style={{ color: 'var(--sp-on-surface, #1e293b)' }}>
+                You (creator)
+              </span>
+              <span className="text-sm font-bold" style={{ color: 'var(--sp-primary, #2563eb)' }}>
+                {formatCurrency(creatorShare)}
+              </span>
+            </div>
+            <div
+              className="border-t pt-2 flex items-center justify-between"
+              style={{ borderColor: 'var(--sp-outline-variant, #e2e8f0)' }}
+            >
+              <span className="text-sm font-semibold" style={{ color: 'var(--sp-on-surface, #1e293b)' }}>
+                Total
+              </span>
+              <span className="text-base font-bold" style={{ color: 'var(--sp-on-surface, #1e293b)' }}>
+                {formatCurrency(totalAmount)}
+              </span>
+            </div>
+          </motion.div>
+        )}
+
+        {/* Error */}
+        <AnimatePresence>
+          {error && (
+            <motion.div
+              initial={{ opacity: 0, y: -10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              className="card-premium rounded-2xl p-4 flex items-center gap-3"
+            >
+              <span className="ms text-amber-500 text-xl">warning</span>
+              <p className="text-sm" style={{ color: 'var(--sp-on-surface, #1e293b)' }}>{error}</p>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+
+      {/* Bottom button */}
+      <div className="fixed bottom-0 left-0 right-0 p-4 pb-8 max-w-lg mx-auto" style={{ background: 'linear-gradient(to top, var(--sp-background, #f8fafc) 70%, transparent)' }}>
+        <motion.button
+          whileTap={{ scale: 0.97 }}
+          onClick={handleCreate}
+          disabled={!canCreate || isCreating}
+          className="btn-primary w-full py-4 rounded-2xl text-base font-semibold shadow-premium disabled:opacity-40 disabled:pointer-events-none flex items-center justify-center gap-2"
+        >
+          {isCreating ? (
+            <>
+              <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+              Creating...
+            </>
+          ) : (
+            <>
+              <span className="ms text-lg">check_circle</span>
+              Create Split Bill
+            </>
+          )}
+        </motion.button>
+      </div>
+    </motion.div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// 3. SplitRequestsScreen
+// ═══════════════════════════════════════════════════════════════════════
+
+type RequestTab = 'active' | 'completed' | 'cancelled';
+
+export function SplitRequestsScreen() {
+  const { splitBills, setScreen } = useAppStore();
+  const [activeTab, setActiveTab] = useState<RequestTab>('active');
+
+  const tabs: { key: RequestTab; label: string; icon: string }[] = [
+    { key: 'active', label: 'Active', icon: 'schedule' },
+    { key: 'completed', label: 'Completed', icon: 'check_circle' },
+    { key: 'cancelled', label: 'Cancelled', icon: 'cancel' },
+  ];
+
+  const filteredBills = useMemo(
+    () => splitBills.filter((b) => b.status === activeTab),
+    [splitBills, activeTab]
+  );
+
+  const tabCounts = useMemo(() => ({
+    active: splitBills.filter((b) => b.status === 'active').length,
+    completed: splitBills.filter((b) => b.status === 'completed').length,
+    cancelled: splitBills.filter((b) => b.status === 'cancelled').length,
+  }), [splitBills]);
+
+  const getStatusBadge = (status: SplitBillType['status']) => {
+    switch (status) {
+      case 'active':
+        return { bg: '#dbeafe', color: '#2563eb', label: 'Active' };
+      case 'completed':
+        return { bg: '#d1fae5', color: '#059669', label: 'Completed' };
+      case 'cancelled':
+        return { bg: '#fee2e2', color: '#ef4444', label: 'Cancelled' };
+    }
+  };
+
+  const getProgress = (bill: SplitBillType) => {
+    const total = bill.participants.length;
+    const paid = bill.participants.filter((p) => p.status === 'paid').length;
+    return { paid, total, percent: total > 0 ? (paid / total) * 100 : 0 };
   };
 
   return (
@@ -448,968 +1005,685 @@ export function SplitConfigureScreen() {
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="flex flex-col h-full bg-[var(--sp-surface)]"
+      className="min-h-screen pb-24"
+      style={{ background: 'var(--sp-background, #f8fafc)' }}
     >
       {/* Header */}
-      <div className="flex items-center gap-3 px-4 pt-4 pb-2">
-        <button
-          onClick={goBack}
-          className="touch-feedback w-10 h-10 rounded-full bg-[var(--sp-surface-container)] flex items-center justify-center shrink-0"
-          aria-label="Go back"
+      <div className="glass-strong sticky top-0 z-20 px-4 py-3 flex items-center justify-between">
+        <h1
+          className="text-xl font-bold"
+          style={{ color: 'var(--sp-on-surface, #1e293b)' }}
         >
-          <span className="ms text-[var(--sp-on-surface)]">arrow_back</span>
-        </button>
-        <span className="font-semibold text-base text-[var(--sp-on-surface)]">Split Bill</span>
+          Split Bills
+        </h1>
+        <motion.button
+          whileTap={{ scale: 0.9 }}
+          onClick={() => setScreen('split-select-friends')}
+          className="w-10 h-10 rounded-full flex items-center justify-center touch-feedback"
+          style={{ background: 'var(--sp-primary, #2563eb)' }}
+        >
+          <span className="ms text-white text-xl">add</span>
+        </motion.button>
       </div>
 
-      {/* Scrollable Content */}
-      <div className="flex-1 overflow-y-auto custom-scrollbar px-5 pb-32">
-        <motion.div variants={staggerContainer} initial="hidden" animate="visible" className="space-y-5 pt-3">
-          {/* Glass Card - Amount & Title */}
-          <motion.div variants={fadeInUp} custom={0} className="glass-card rounded-3xl p-5 standard-shadow">
-            {/* Total Amount */}
-            <label className="text-xs font-medium text-[var(--sp-on-surface-variant)] uppercase tracking-wider mb-2 block">
-              Total Amount
-            </label>
-            <div className="relative mb-5">
-              <span className="absolute left-4 top-1/2 -translate-y-1/2 text-2xl font-bold text-[var(--sp-primary)]">
-                $
-              </span>
-              <input
-                type="text"
-                inputMode="decimal"
-                value={totalAmount}
-                onChange={(e) => {
-                  const v = e.target.value.replace(/[^0-9.]/g, '');
-                  setTotalAmount(v);
-                }}
-                placeholder="0.00"
-                className="w-full pl-10 pr-4 py-3 rounded-2xl bg-[var(--sp-surface-container-low)] border border-[var(--sp-outline-variant)] text-[var(--sp-on-surface)] text-2xl font-bold focus:outline-none focus:ring-2 focus:ring-[var(--sp-primary)]/30 focus:border-[var(--sp-primary)]/50 transition-all"
-              />
-            </div>
-
-            {/* Title */}
-            <label className="text-xs font-medium text-[var(--sp-on-surface-variant)] uppercase tracking-wider mb-2 block">
-              Bill Title
-            </label>
-            <input
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Friday Dinner at The Bistro"
-              className="w-full px-4 py-3 rounded-2xl bg-[var(--sp-surface-container-low)] border border-[var(--sp-outline-variant)] text-[var(--sp-on-surface)] text-sm focus:outline-none focus:ring-2 focus:ring-[var(--sp-primary)]/30 focus:border-[var(--sp-primary)]/50 transition-all"
-            />
-          </motion.div>
-
-          {/* Split Type Toggle */}
-          <motion.div variants={fadeInUp} custom={1} className="flex items-center justify-between">
-            <span className="text-sm font-medium text-[var(--sp-on-surface)]">Split Equally</span>
+      <div className="px-4 pt-4 max-w-lg mx-auto space-y-4">
+        {/* Tabs */}
+        <motion.div
+          custom={0}
+          variants={fadeInUp}
+          initial="hidden"
+          animate="visible"
+          className="card-premium rounded-2xl p-1.5 flex"
+        >
+          {tabs.map((tab) => (
             <button
-              onClick={handleToggleSplit}
-              className={`touch-feedback relative w-14 h-8 rounded-full transition-colors duration-300 ${
-                isEquallySplit ? 'bg-[var(--sp-primary)]' : 'bg-[var(--sp-outline-variant)]'
-              }`}
-              role="switch"
-              aria-checked={isEquallySplit}
-              aria-label="Toggle split type"
+              key={tab.key}
+              onClick={() => setActiveTab(tab.key)}
+              className="flex-1 py-2.5 rounded-xl text-sm font-medium flex items-center justify-center gap-1.5 transition-all touch-feedback relative"
+              style={{
+                background:
+                  activeTab === tab.key
+                    ? 'var(--sp-primary, #2563eb)'
+                    : 'transparent',
+                color:
+                  activeTab === tab.key
+                    ? '#fff'
+                    : 'var(--sp-on-surface-variant, #64748b)',
+              }}
             >
-              <motion.div
-                className="absolute top-1 w-6 h-6 rounded-full bg-white shadow-md"
-                animate={{ left: isEquallySplit ? 30 : 4 }}
-                transition={{ type: 'spring', stiffness: 500, damping: 30 }}
-              />
-            </button>
-          </motion.div>
-          <motion.div variants={fadeInUp} custom={1}>
-            <span className="text-xs text-[var(--sp-on-surface-variant)]">
-              {isEquallySplit ? 'Everyone pays the same amount' : 'Custom amounts for each person'}
-            </span>
-          </motion.div>
-
-          {/* You (creator) */}
-          <motion.div variants={fadeInUp} custom={2} className="glass-card rounded-2xl p-4 standard-shadow">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-[var(--sp-primary)] flex items-center justify-center shrink-0">
-                <span className="ms-filled text-white" style={{ fontSize: 18 }}>
-                  person
-                </span>
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-semibold text-[var(--sp-on-surface)]">You</p>
-                <p className="text-xs text-[var(--sp-on-surface-variant)]">{currentUser?.email}</p>
-              </div>
-              <div className="text-right">
-                <p className="text-sm font-bold text-[var(--sp-primary)]">
-                  ${isEquallySplit ? equalShare.toFixed(2) : effectiveYourShare.toFixed(2)}
-                </p>
-                <span className="text-[10px] font-medium text-[var(--sp-on-surface-variant)] uppercase">Organizer</span>
-              </div>
-            </div>
-          </motion.div>
-
-          {/* Friends List */}
-          <AnimatePresence>
-            {friendAmounts.map((friend, index) => (
-              <motion.div
-                key={friend.uid}
-                variants={fadeInUp}
-                custom={index + 3}
-                initial="hidden"
-                animate="visible"
-                className="glass-card rounded-2xl p-4 standard-shadow"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-full bg-[var(--sp-surface-container-high)] flex items-center justify-center shrink-0 overflow-hidden">
-                    {friend.avatarUrl ? (
-                      <img
-                        src={friend.avatarUrl}
-                        alt={friend.name}
-                        className="w-full h-full rounded-full object-cover"
-                      />
-                    ) : (
-                      <span className="text-xs font-semibold text-[var(--sp-on-surface)]">
-                        {friend.name
-                          .split(' ')
-                          .map((n) => n[0])
-                          .join('')
-                          .toUpperCase()
-                          .slice(0, 2)}
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-[var(--sp-on-surface)] truncate">{friend.name}</p>
-                    <p className="text-xs text-[var(--sp-on-surface-variant)] truncate">{friend.email}</p>
-                  </div>
-                  {isEquallySplit ? (
-                    <div className="text-right">
-                      <p className="text-sm font-semibold text-[var(--sp-on-surface)]">
-                        ${equalShare.toFixed(2)}
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="relative w-24">
-                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-[var(--sp-on-surface-variant)]">
-                        $
-                      </span>
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        value={friend.amount}
-                        onChange={(e) => handleAmountChange(friend.uid, e.target.value)}
-                        placeholder="0.00"
-                        className="w-full pl-6 pr-2 py-1.5 rounded-xl bg-[var(--sp-surface-container-low)] border border-[var(--sp-outline-variant)] text-[var(--sp-on-surface)] text-sm font-semibold text-right focus:outline-none focus:ring-2 focus:ring-[var(--sp-primary)]/30 transition-all"
-                      />
-                    </div>
-                  )}
-                </div>
-              </motion.div>
-            ))}
-          </AnimatePresence>
-        </motion.div>
-      </div>
-
-      {/* Fixed Bottom - Summary & Send Button */}
-      <motion.div
-        initial={{ y: 40, opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        transition={{ delay: 0.3, duration: 0.4 }}
-        className="absolute bottom-0 left-0 right-0 glass rounded-t-3xl border-t border-[var(--sp-outline-variant)] px-5 pb-6 pt-4"
-      >
-        {/* Summary Bar */}
-        <div className="flex items-center justify-between mb-4 text-xs">
-          <div>
-            <span className="text-[var(--sp-on-surface-variant)]">Distributed </span>
-            <span className="font-semibold text-[var(--sp-on-surface)]">
-              ${totalDistributed.toFixed(2)}
-            </span>
-          </div>
-          <div>
-            <span className="text-[var(--sp-on-surface-variant)]">Remaining </span>
-            <span
-              className={`font-semibold ${
-                Math.abs(remaining) < 0.01
-                  ? 'text-[var(--sp-secondary)]'
-                  : 'text-[var(--sp-error)]'
-              }`}
-            >
-              ${Math.abs(remaining).toFixed(2)}
-            </span>
-          </div>
-        </div>
-
-        {/* Send Requests Button */}
-        <button
-          onClick={handleSubmit}
-          disabled={isSubmitting || total <= 0 || !title.trim()}
-          className="touch-feedback w-full py-3.5 rounded-2xl bg-[var(--sp-primary)] text-[var(--sp-on-primary)] font-semibold text-sm standard-shadow disabled:opacity-40 disabled:cursor-not-allowed active:opacity-90 transition-opacity flex items-center justify-center gap-2"
-        >
-          {isSubmitting ? (
-            <>
-              <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-              <span>Sending...</span>
-            </>
-          ) : (
-            <>
-              <span className="ms" style={{ fontSize: 18 }}>send</span>
-              <span>Send Requests</span>
-            </>
-          )}
-        </button>
-      </motion.div>
-    </motion.div>
-  );
-}
-
-// ============================================================
-// 3. SplitRequestsScreen
-// ============================================================
-
-export function SplitRequestsScreen() {
-  const goBack = useAppStore((s) => s.goBack);
-  const setScreen = useAppStore((s) => s.setScreen);
-  const splitBills = useAppStore((s) => s.splitBills);
-  const currentUser = useAppStore((s) => s.currentUser);
-  const [activeTab, setActiveTab] = useState<'sent' | 'received'>('sent');
-
-  // Sent bills: created by current user
-  const sentBills = useMemo(
-    () => splitBills.filter((b) => b.createdBy === currentUser?.uid),
-    [splitBills, currentUser?.uid],
-  );
-
-  // Received bills: current user is a participant (not creator)
-  const receivedBills = useMemo(
-    () =>
-      splitBills.filter(
-        (b) =>
-          b.createdBy !== currentUser?.uid &&
-          b.participants.some((p) => p.userId === currentUser?.uid),
-      ),
-    [splitBills, currentUser?.uid],
-  );
-
-  const activeBills = activeTab === 'sent' ? sentBills : receivedBills;
-
-  function getStatusBadge(status: SplitBill['status']) {
-    switch (status) {
-      case 'active':
-        return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-[10px] font-semibold uppercase">
-            <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
-            Active
-          </span>
-        );
-      case 'completed':
-        return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 text-[10px] font-semibold uppercase">
-            <span className="ms-filled" style={{ fontSize: 12 }}>check_circle</span>
-            Completed
-          </span>
-        );
-      case 'cancelled':
-        return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400 text-[10px] font-semibold uppercase">
-            <span className="ms" style={{ fontSize: 12 }}>cancel</span>
-            Cancelled
-          </span>
-        );
-    }
-  }
-
-  function getProgressInfo(bill: SplitBill) {
-    const paid = bill.participants.filter((p) => p.status === 'paid').length;
-    const total = bill.participants.length;
-    return { paid, total };
-  }
-
-  return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="flex flex-col h-full bg-[var(--sp-surface)]"
-    >
-      {/* Header */}
-      <div className="flex items-center gap-3 px-4 pt-4 pb-2">
-        <button
-          onClick={goBack}
-          className="touch-feedback w-10 h-10 rounded-full bg-[var(--sp-surface-container)] flex items-center justify-center shrink-0"
-          aria-label="Go back"
-        >
-          <span className="ms text-[var(--sp-on-surface)]">arrow_back</span>
-        </button>
-        <span className="font-semibold text-base text-[var(--sp-on-surface)]">Split Requests</span>
-      </div>
-
-      {/* Tabs */}
-      <div className="px-5 pt-3 pb-2">
-        <div className="flex rounded-2xl bg-[var(--sp-surface-container)] p-1">
-          {(['sent', 'received'] as const).map((tab) => (
-            <button
-              key={tab}
-              onClick={() => setActiveTab(tab)}
-              className={`touch-feedback flex-1 py-2.5 rounded-xl text-sm font-medium transition-all duration-300 ${
-                activeTab === tab
-                  ? 'bg-[var(--sp-surface-container-lowest)] text-[var(--sp-primary)] shadow-sm'
-                  : 'text-[var(--sp-on-surface-variant)]'
-              }`}
-            >
-              {tab === 'sent' ? 'Sent' : 'Received'}
-              {(tab === 'sent' ? sentBills : receivedBills).length > 0 && (
-                <span className="ml-1.5 inline-flex items-center justify-center w-5 h-5 rounded-full bg-[var(--sp-primary)] text-white text-[10px] font-bold">
-                  {(tab === 'sent' ? sentBills : receivedBills).length}
+              <span className="ms text-lg">{tab.icon}</span>
+              {tab.label}
+              {tabCounts[tab.key] > 0 && (
+                <span
+                  className="text-xs rounded-full min-w-[18px] h-[18px] flex items-center justify-center px-1"
+                  style={{
+                    background:
+                      activeTab === tab.key
+                        ? 'rgba(255,255,255,0.25)'
+                        : 'var(--sp-surface-container-high, #f1f5f9)',
+                    color:
+                      activeTab === tab.key
+                        ? '#fff'
+                        : 'var(--sp-on-surface-variant, #64748b)',
+                  }}
+                >
+                  {tabCounts[tab.key]}
                 </span>
               )}
             </button>
           ))}
-        </div>
-      </div>
+        </motion.div>
 
-      {/* Bills List */}
-      <div className="flex-1 overflow-y-auto custom-scrollbar px-5 pb-6">
-        {activeBills.length === 0 ? (
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="flex flex-col items-center justify-center py-20"
-          >
-            <div className="w-20 h-20 rounded-full bg-[var(--sp-surface-container)] flex items-center justify-center mb-4">
-              <span className="ms text-[var(--sp-on-surface-variant)] text-4xl">call_split</span>
-            </div>
-            <p className="text-sm font-medium text-[var(--sp-on-surface)]">
-              No {activeTab} requests
-            </p>
-            <p className="text-xs text-[var(--sp-on-surface-variant)] mt-1 text-center max-w-[240px]">
-              {activeTab === 'sent'
-                ? 'You haven\'t sent any split requests yet'
-                : 'No one has sent you a split request'}
-            </p>
-            {activeTab === 'sent' && (
-              <button
-                onClick={() => setScreen('split-select-friends')}
-                className="touch-feedback mt-5 px-5 py-2.5 rounded-2xl bg-[var(--sp-primary)] text-[var(--sp-on-primary)] text-sm font-semibold"
+        {/* Bill list */}
+        <AnimatePresence mode="wait">
+          {filteredBills.length === 0 ? (
+            <motion.div
+              key="empty"
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -20 }}
+              className="flex flex-col items-center justify-center py-20 text-center"
+            >
+              <div
+                className="w-20 h-20 rounded-3xl flex items-center justify-center mb-4 shadow-medium"
+                style={{ background: 'var(--sp-surface-container-high, #f1f5f9)' }}
               >
-                Create Split Bill
-              </button>
-            )}
-          </motion.div>
-        ) : (
-          <motion.div
-            variants={staggerContainer}
-            initial="hidden"
-            animate="visible"
-            className="space-y-3 pt-2"
-          >
-            <AnimatePresence mode="popLayout">
-              {activeBills.map((bill, index) => {
-                const progress = getProgressInfo(bill);
+                <span
+                  className="ms text-4xl"
+                  style={{ color: 'var(--sp-on-surface-variant, #94a3b8)' }}
+                >
+                  {activeTab === 'active' ? 'receipt_long' : activeTab === 'completed' ? 'task_alt' : 'block'}
+                </span>
+              </div>
+              <p
+                className="text-base font-semibold"
+                style={{ color: 'var(--sp-on-surface, #1e293b)' }}
+              >
+                No {activeTab} split bills
+              </p>
+              <p
+                className="text-sm mt-1 max-w-[260px]"
+                style={{ color: 'var(--sp-on-surface-variant, #64748b)' }}
+              >
+                {activeTab === 'active'
+                  ? 'Create a new split bill to get started'
+                  : `Your ${activeTab} split bills will appear here`}
+              </p>
+              {activeTab === 'active' && (
+                <motion.button
+                  whileTap={{ scale: 0.97 }}
+                  onClick={() => setScreen('split-select-friends')}
+                  className="btn-secondary mt-5 px-6 py-2.5 rounded-xl text-sm font-semibold"
+                >
+                  Create Split Bill
+                </motion.button>
+              )}
+            </motion.div>
+          ) : (
+            <motion.div
+              key={activeTab}
+              variants={staggerContainer}
+              initial="hidden"
+              animate="visible"
+              exit="hidden"
+              className="space-y-3"
+            >
+              {filteredBills.map((bill, i) => {
+                const progress = getProgress(bill);
+                const badge = getStatusBadge(bill.status);
                 return (
-                  <motion.button
+                  <motion.div
                     key={bill.id}
+                    custom={i}
                     variants={fadeInUp}
-                    custom={index}
-                    initial="hidden"
-                    animate="visible"
-                    exit={{ opacity: 0, x: -40 }}
-                    layout
-                    onClick={() => {}}
-                    className="touch-feedback w-full text-left glass-card rounded-2xl p-4 standard-shadow"
+                    onClick={() =>
+                      setScreen('split-requests', { selectedBill: bill })
+                    }
+                    className="card-premium rounded-2xl p-4 cursor-pointer hover-lift touch-feedback"
                   >
-                    {/* Top row: title + status */}
+                    {/* Top row */}
                     <div className="flex items-start justify-between mb-3">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-10 h-10 rounded-xl bg-[var(--sp-primary)]/10 flex items-center justify-center shrink-0">
-                          <span className="ms-filled text-[var(--sp-primary)]" style={{ fontSize: 20 }}>
-                            receipt_long
-                          </span>
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-sm font-semibold text-[var(--sp-on-surface)] truncate">
-                            {bill.title}
-                          </p>
-                          <p className="text-xs text-[var(--sp-on-surface-variant)]">
-                            {bill.participants.length} participant{bill.participants.length > 1 ? 's' : ''}
-                          </p>
-                        </div>
+                      <div className="flex-1 min-w-0">
+                        <p
+                          className="text-sm font-semibold truncate"
+                          style={{ color: 'var(--sp-on-surface, #1e293b)' }}
+                        >
+                          {bill.title}
+                        </p>
+                        <p
+                          className="text-xs mt-0.5"
+                          style={{ color: 'var(--sp-on-surface-variant, #64748b)' }}
+                        >
+                          {relativeTime(bill.createdAt)} &middot; {bill.participants.length} {bill.participants.length === 1 ? 'person' : 'people'}
+                        </p>
                       </div>
-                      {getStatusBadge(bill.status)}
+                      <span
+                        className="text-xs font-semibold px-2.5 py-1 rounded-full shrink-0 ml-2"
+                        style={{ background: badge.bg, color: badge.color }}
+                      >
+                        {badge.label}
+                      </span>
                     </div>
 
                     {/* Amount */}
-                    <p className="text-lg font-bold text-[var(--sp-on-surface)] mb-3">
+                    <p
+                      className="text-lg font-bold mb-3"
+                      style={{ color: 'var(--sp-primary, #2563eb)' }}
+                    >
                       {formatCurrency(bill.totalAmount, bill.currency)}
                     </p>
 
-                    {/* Progress bar */}
+                    {/* Progress bar (only for active bills) */}
                     {bill.status === 'active' && (
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between text-[10px]">
-                          <span className="text-[var(--sp-on-surface-variant)]">
-                            {progress.paid} of {progress.total} paid
+                      <div>
+                        <div className="flex items-center justify-between mb-1.5">
+                          <span className="text-xs" style={{ color: 'var(--sp-on-surface-variant, #64748b)' }}>
+                            {progress.paid}/{progress.total} paid
                           </span>
-                          <span className="font-semibold text-[var(--sp-primary)]">
-                            {progress.total > 0 ? Math.round((progress.paid / progress.total) * 100) : 0}%
+                          <span className="text-xs font-semibold" style={{ color: 'var(--sp-primary, #2563eb)' }}>
+                            {Math.round(progress.percent)}%
                           </span>
                         </div>
-                        <div className="w-full h-1.5 rounded-full bg-[var(--sp-surface-container-high)]">
+                        <div
+                          className="w-full h-2 rounded-full overflow-hidden"
+                          style={{ background: 'var(--sp-surface-container-high, #f1f5f9)' }}
+                        >
                           <motion.div
-                            className="h-full rounded-full bg-[var(--sp-primary)]"
+                            className="h-full rounded-full"
+                            style={{ background: 'var(--sp-primary, #2563eb)' }}
                             initial={{ width: 0 }}
-                            animate={{
-                              width: `${progress.total > 0 ? (progress.paid / progress.total) * 100 : 0}%`,
-                            }}
-                            transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1], delay: index * 0.1 }}
+                            animate={{ width: `${progress.percent}%` }}
+                            transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
                           />
                         </div>
                       </div>
                     )}
 
-                    {/* Date */}
-                    <p className="text-[10px] text-[var(--sp-on-surface-variant)] mt-2">
-                      {new Date(bill.createdAt).toLocaleDateString('en-US', {
-                        month: 'short',
-                        day: 'numeric',
-                        year: 'numeric',
-                      })}
-                    </p>
-                  </motion.button>
+                    {/* Split type badge */}
+                    <div className="flex items-center gap-2 mt-3">
+                      <span
+                        className="text-xs px-2 py-0.5 rounded-md"
+                        style={{
+                          background: 'var(--sp-surface-container-high, #f1f5f9)',
+                          color: 'var(--sp-on-surface-variant, #64748b)',
+                        }}
+                      >
+                        {bill.splitType.charAt(0).toUpperCase() + bill.splitType.slice(1)} split
+                      </span>
+                    </div>
+                  </motion.div>
                 );
               })}
-            </AnimatePresence>
-          </motion.div>
-        )}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </motion.div>
   );
 }
 
-// ============================================================
+// ═══════════════════════════════════════════════════════════════════════
 // 4. AnalyticsScreen
-// ============================================================
+// ═══════════════════════════════════════════════════════════════════════
 
-type Period = 'week' | 'month' | 'year';
+// Chart tooltip components (must be outside render to avoid static-components rule)
+function BarTooltip({ active, payload, label }: { active?: boolean; payload?: Array<{ value: number }>; label?: string }) {
+  if (active && payload && payload.length) {
+    return (
+      <div
+        className="rounded-xl px-3 py-2 shadow-medium text-sm"
+        style={{
+          background: 'var(--sp-surface-container-lowest, #fff)',
+          border: '1px solid var(--sp-outline-variant, #e2e8f0)',
+        }}
+      >
+        <p className="font-semibold" style={{ color: 'var(--sp-on-surface, #1e293b)' }}>{label}</p>
+        <p style={{ color: 'var(--sp-primary, #2563eb)' }}>
+          {formatCurrency(payload[0].value)}
+        </p>
+      </div>
+    );
+  }
+  return null;
+}
+
+function PieTooltip({ active, payload }: { active?: boolean; payload?: Array<{ name: string; value: number; payload: { fill: string } }> }) {
+  if (active && payload && payload.length) {
+    const d = payload[0];
+    return (
+      <div
+        className="rounded-xl px-3 py-2 shadow-medium text-sm"
+        style={{
+          background: 'var(--sp-surface-container-lowest, #fff)',
+          border: '1px solid var(--sp-outline-variant, #e2e8f0)',
+        }}
+      >
+        <div className="flex items-center gap-2">
+          <div className="w-3 h-3 rounded-full" style={{ background: d.payload.fill }} />
+          <span className="font-semibold" style={{ color: 'var(--sp-on-surface, #1e293b)' }}>{d.name}</span>
+        </div>
+        <p className="ml-5" style={{ color: 'var(--sp-primary, #2563eb)' }}>
+          {formatCurrency(d.value)}
+        </p>
+      </div>
+    );
+  }
+  return null;
+}
 
 export function AnalyticsScreen() {
-  const transactions = useAppStore((s) => s.transactions);
-  const goBack = useAppStore((s) => s.goBack);
-  const [period, setPeriod] = useState<Period>('month');
+  const { transactions } = useAppStore();
+  const [chartType, setChartType] = useState<'bar' | 'pie'>('bar');
 
-  // Filter transactions by period
-  const filteredTransactions = useMemo(() => {
+  // Only consider outgoing/completed transactions for spending
+  const spendingTxns = useMemo(
+    () =>
+      transactions.filter(
+        (t) =>
+          t.status === 'completed' &&
+          (t.type === 'payment' || t.type === 'transfer_out' || t.type === 'qris' || t.type === 'split_bill' || t.type === 'withdraw')
+      ),
+    [transactions]
+  );
+
+  // Total spending
+  const totalSpending = useMemo(
+    () => spendingTxns.reduce((sum, t) => sum + t.amount, 0),
+    [spendingTxns]
+  );
+
+  // Average daily spending (based on date range of transactions)
+  const avgDailySpending = useMemo(() => {
+    if (spendingTxns.length === 0) return 0;
+    const dates = spendingTxns.map((t) => new Date(t.createdAt).getTime());
+    const minDate = Math.min(...dates);
+    const maxDate = Math.max(...dates);
+    const daySpan = Math.max(1, Math.ceil((maxDate - minDate) / 86400000));
+    return totalSpending / daySpan;
+  }, [spendingTxns, totalSpending]);
+
+  // Monthly spending data (last 6 months)
+  const monthlyData = useMemo(() => {
     const now = new Date();
-    return transactions.filter((t) => {
-      const d = new Date(t.createdAt);
-      switch (period) {
-        case 'week': {
-          const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-          return d >= weekAgo;
-        }
-        case 'month': {
-          return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
-        }
-        case 'year': {
-          return d.getFullYear() === now.getFullYear();
-        }
-      }
-    });
-  }, [transactions, period]);
+    const months: { month: string; amount: number }[] = [];
 
-  // Previous period transactions for comparison
-  const previousPeriodTransactions = useMemo(() => {
-    const now = new Date();
-    return transactions.filter((t) => {
-      const d = new Date(t.createdAt);
-      switch (period) {
-        case 'week': {
-          const twoWeeksAgo = new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000);
-          const oneWeekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-          return d >= twoWeeksAgo && d < oneWeekAgo;
-        }
-        case 'month': {
-          const prevMonth = now.getMonth() === 0 ? 11 : now.getMonth() - 1;
-          const prevYear = now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear();
-          return d.getMonth() === prevMonth && d.getFullYear() === prevYear;
-        }
-        case 'year': {
-          return d.getFullYear() === now.getFullYear() - 1;
-        }
-      }
-    });
-  }, [transactions, period]);
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const year = d.getFullYear();
+      const month = d.getMonth();
+      const label = d.toLocaleDateString('en-US', { month: 'short', year: '2-digit' });
 
-  // Compute totals
-  const totalIncome = useMemo(
-    () => filteredTransactions.filter((t) => !isExpenseType(t.type)).reduce((s, t) => s + t.amount, 0),
-    [filteredTransactions],
-  );
-  const totalExpense = useMemo(
-    () => filteredTransactions.filter((t) => isExpenseType(t.type)).reduce((s, t) => s + t.amount, 0),
-    [filteredTransactions],
-  );
-  const prevIncome = useMemo(
-    () => previousPeriodTransactions.filter((t) => !isExpenseType(t.type)).reduce((s, t) => s + t.amount, 0),
-    [previousPeriodTransactions],
-  );
-  const prevExpense = useMemo(
-    () => previousPeriodTransactions.filter((t) => isExpenseType(t.type)).reduce((s, t) => s + t.amount, 0),
-    [previousPeriodTransactions],
-  );
+      const monthTotal = spendingTxns
+        .filter((t) => {
+          const td = new Date(t.createdAt);
+          return td.getFullYear() === year && td.getMonth() === month;
+        })
+        .reduce((sum, t) => sum + t.amount, 0);
 
-  // Cashflow chart data
-  const cashflowData = useMemo(() => {
-    const map = new Map<string, { label: string; income: number; expense: number }>();
+      months.push({ month: label, amount: monthTotal });
+    }
+    return months;
+  }, [spendingTxns]);
 
-    filteredTransactions.forEach((t) => {
-      const d = new Date(t.createdAt);
-      let key: string;
-      let label: string;
-
-      switch (period) {
-        case 'week': {
-          key = d.toLocaleDateString('en-US', { weekday: 'short' });
-          label = key;
-          break;
-        }
-        case 'month': {
-          key = `day-${d.getDate()}`;
-          label = d.getDate().toString();
-          break;
-        }
-        case 'year': {
-          key = d.toLocaleDateString('en-US', { month: 'short' });
-          label = key;
-          break;
-        }
-      }
-
-      if (!map.has(key)) map.set(key, { label, income: 0, expense: 0 });
-      const entry = map.get(key)!;
-      if (isExpenseType(t.type)) {
-        entry.expense += t.amount;
-      } else {
-        entry.income += t.amount;
-      }
+  // Category spending data
+  const categoryData = useMemo(() => {
+    const catMap: Record<string, number> = {};
+    spendingTxns.forEach((t) => {
+      const cat = t.category || 'other';
+      catMap[cat] = (catMap[cat] || 0) + t.amount;
     });
 
-    return Array.from(map.values());
-  }, [filteredTransactions, period]);
+    return Object.entries(catMap)
+      .map(([name, value]) => ({ name, value }))
+      .sort((a, b) => b.value - a.value);
+  }, [spendingTxns]);
 
-  // Expense breakdown by category
-  const expenseBreakdown = useMemo(() => {
-    const catMap = new Map<string, number>();
-    filteredTransactions
-      .filter((t) => isExpenseType(t.type))
-      .forEach((t) => {
-        catMap.set(t.category, (catMap.get(t.category) || 0) + t.amount);
-      });
-    return Array.from(catMap.entries())
-      .map(([category, amount]) => ({ category, amount }))
-      .sort((a, b) => b.amount - a.amount);
-  }, [filteredTransactions]);
+  // Top category
+  const topCategory = useMemo(() => {
+    if (categoryData.length === 0) return { name: '-', amount: 0 };
+    return categoryData[0];
+  }, [categoryData]);
 
-  // Income sources (by type)
-  const incomeSources = useMemo(() => {
-    const typeMap = new Map<string, number>();
-    filteredTransactions
-      .filter((t) => !isExpenseType(t.type))
-      .forEach((t) => {
-        typeMap.set(t.type, (typeMap.get(t.type) || 0) + t.amount);
-      });
-    return Array.from(typeMap.entries())
-      .map(([type, amount]) => ({ type, amount }))
-      .sort((a, b) => b.amount - a.amount);
-  }, [filteredTransactions]);
-
-  // Spending category list with percentages
-  const spendingCategories = useMemo(() => {
-    const totalExp = expenseBreakdown.reduce((s, e) => s + e.amount, 0);
-    return expenseBreakdown.map((item) => ({
-      ...item,
-      percentage: totalExp > 0 ? (item.amount / totalExp) * 100 : 0,
-      meta: getCategoryMeta(item.category),
-    }));
-  }, [expenseBreakdown]);
-
-  const periodLabels: Record<Period, string> = { week: 'Week', month: 'Month', year: 'Year' };
-
-  const hasData = filteredTransactions.length > 0;
+  // Custom label renderer for pie chart
+  const renderPieLabel = ({ cx, cy, midAngle, innerRadius, outerRadius, percent, name }: {
+    cx: number; cy: number; midAngle: number; innerRadius: number; outerRadius: number; percent: number; name: string;
+  }) => {
+    const RADIAN = Math.PI / 180;
+    const radius = innerRadius + (outerRadius - innerRadius) * 1.6;
+    const x = cx + radius * Math.cos(-midAngle * RADIAN);
+    const y = cy + radius * Math.sin(-midAngle * RADIAN);
+    if (percent < 0.05) return null;
+    return (
+      <text x={x} y={y} textAnchor={x > cx ? 'start' : 'end'} dominantBaseline="central" fontSize={11} fontWeight={600}
+        fill="var(--sp-on-surface, #64748b)"
+      >
+        {name} ({(percent * 100).toFixed(0)}%)
+      </text>
+    );
+  };
 
   return (
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="flex flex-col h-full bg-[var(--sp-surface)]"
+      className="min-h-screen pb-24"
+      style={{ background: 'var(--sp-background, #f8fafc)' }}
     >
       {/* Header */}
-      <div className="flex items-center gap-3 px-4 pt-4 pb-2">
-        <button
-          onClick={goBack}
-          className="touch-feedback w-10 h-10 rounded-full bg-[var(--sp-surface-container)] flex items-center justify-center shrink-0"
-          aria-label="Go back"
+      <div className="glass-strong sticky top-0 z-20 px-4 py-3">
+        <h1
+          className="text-xl font-bold"
+          style={{ color: 'var(--sp-on-surface, #1e293b)' }}
         >
-          <span className="ms text-[var(--sp-on-surface)]">arrow_back</span>
-        </button>
-        <span className="font-semibold text-base text-[var(--sp-on-surface)]">Analytics</span>
+          Analytics
+        </h1>
+        <p
+          className="text-xs mt-0.5"
+          style={{ color: 'var(--sp-on-surface-variant, #64748b)' }}
+        >
+          Your spending insights
+        </p>
       </div>
 
-      {/* Period Selector */}
-      <div className="px-5 pt-3 pb-2">
-        <div className="flex rounded-2xl bg-[var(--sp-surface-container)] p-1">
-          {(['week', 'month', 'year'] as const).map((p) => (
-            <button
-              key={p}
-              onClick={() => setPeriod(p)}
-              className={`touch-feedback flex-1 py-2.5 rounded-xl text-sm font-medium transition-all duration-300 ${
-                period === p
-                  ? 'bg-[var(--sp-surface-container-lowest)] text-[var(--sp-primary)] shadow-sm'
-                  : 'text-[var(--sp-on-surface-variant)]'
-              }`}
-            >
-              {periodLabels[p]}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Content */}
-      <div className="flex-1 overflow-y-auto custom-scrollbar px-5 pb-8">
-        {!hasData ? (
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="flex flex-col items-center justify-center py-20"
+      {transactions.length === 0 ? (
+        /* Empty state */
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="flex flex-col items-center justify-center py-24 text-center px-6"
+        >
+          <div
+            className="w-20 h-20 rounded-3xl flex items-center justify-center mb-4 shadow-medium"
+            style={{ background: 'var(--sp-surface-container-high, #f1f5f9)' }}
           >
-            <div className="w-20 h-20 rounded-full bg-[var(--sp-surface-container)] flex items-center justify-center mb-4">
-              <span className="ms text-[var(--sp-on-surface-variant)] text-4xl">analytics</span>
-            </div>
-            <p className="text-sm font-medium text-[var(--sp-on-surface)]">No transactions yet</p>
-            <p className="text-xs text-[var(--sp-on-surface-variant)] mt-1 text-center max-w-[240px]">
-              Your analytics will appear here once you start making transactions
-            </p>
-          </motion.div>
-        ) : (
-          <motion.div variants={staggerContainer} initial="hidden" animate="visible" className="space-y-5 pt-3">
-            {/* ─── Monthly Comparison Cards ─── */}
-            <motion.div variants={fadeInUp} custom={0} className="grid grid-cols-3 gap-3">
-              <ComparisonCard
-                label="Total In"
-                current={totalIncome}
-                previous={prevIncome}
-                currency={filteredTransactions[0]?.currency || 'IDR'}
-                positive
-              />
-              <ComparisonCard
-                label="Total Out"
-                current={totalExpense}
-                previous={prevExpense}
-                currency={filteredTransactions[0]?.currency || 'IDR'}
-              />
-              <ComparisonCard
-                label="Net"
-                current={totalIncome - totalExpense}
-                previous={prevIncome - prevExpense}
-                currency={filteredTransactions[0]?.currency || 'IDR'}
-                positive
-              />
+            <span className="ms text-4xl" style={{ color: 'var(--sp-on-surface-variant, #94a3b8)' }}>
+              analytics
+            </span>
+          </div>
+          <p
+            className="text-base font-semibold"
+            style={{ color: 'var(--sp-on-surface, #1e293b)' }}
+          >
+            No transaction data yet
+          </p>
+          <p
+            className="text-sm mt-1 max-w-[280px]"
+            style={{ color: 'var(--sp-on-surface-variant, #64748b)' }}
+          >
+            Start making transactions to see your spending analytics and insights here
+          </p>
+        </motion.div>
+      ) : (
+        <div className="px-4 pt-4 max-w-lg mx-auto space-y-5">
+          {/* Summary cards */}
+          <motion.div
+            variants={staggerContainer}
+            initial="hidden"
+            animate="visible"
+            className="grid grid-cols-3 gap-3"
+          >
+            <motion.div custom={0} variants={fadeInUp} className="card-premium rounded-2xl p-3 text-center">
+              <span
+                className="ms text-xl"
+                style={{ color: 'var(--sp-primary, #2563eb)' }}
+              >
+                payments
+              </span>
+              <p
+                className="text-xs mt-1.5 font-medium"
+                style={{ color: 'var(--sp-on-surface-variant, #64748b)' }}
+              >
+                Total Spending
+              </p>
+              <p
+                className="text-sm font-bold mt-0.5 truncate"
+                style={{ color: 'var(--sp-on-surface, #1e293b)' }}
+              >
+                {totalSpending >= 1000000
+                  ? `${(totalSpending / 1000000).toFixed(1)}M`
+                  : formatCurrency(totalSpending)}
+              </p>
             </motion.div>
 
-            {/* ─── Cashflow Chart ─── */}
-            {cashflowData.length > 0 && (
-              <motion.div variants={fadeInUp} custom={1} className="glass-card rounded-3xl p-4 standard-shadow">
-                <div className="flex items-center gap-2 mb-4">
-                  <span className="ms text-[var(--sp-primary)]" style={{ fontSize: 20 }}>show_chart</span>
-                  <h3 className="text-sm font-semibold text-[var(--sp-on-surface)]">Cashflow</h3>
-                </div>
-                <div className="w-full h-[200px]">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={cashflowData} margin={{ top: 5, right: 5, left: -20, bottom: 0 }}>
-                      <defs>
-                        <linearGradient id="incomeGrad" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="#006c4f" stopOpacity={0.3} />
-                          <stop offset="95%" stopColor="#006c4f" stopOpacity={0} />
-                        </linearGradient>
-                        <linearGradient id="expenseGrad" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="#ba1a1a" stopOpacity={0.3} />
-                          <stop offset="95%" stopColor="#ba1a1a" stopOpacity={0} />
-                        </linearGradient>
-                      </defs>
-                      <CartesianGrid strokeDasharray="3 3" stroke="var(--sp-outline-variant)" vertical={false} />
-                      <XAxis
-                        dataKey="label"
-                        tick={{ fill: 'var(--sp-on-surface-variant)', fontSize: 10 }}
-                        axisLine={false}
-                        tickLine={false}
-                      />
-                      <YAxis
-                        tick={{ fill: 'var(--sp-on-surface-variant)', fontSize: 10 }}
-                        axisLine={false}
-                        tickLine={false}
-                        tickFormatter={(v: number) => {
-                          if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
-                          if (v >= 1_000) return `${(v / 1_000).toFixed(0)}K`;
-                          return v.toString();
-                        }}
-                      />
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: 'var(--sp-surface-container-lowest)',
-                          border: '1px solid var(--sp-outline-variant)',
-                          borderRadius: 12,
-                          fontSize: 12,
-                          boxShadow: '0 4px 20px rgba(0,0,0,0.05)',
-                        }}
-                        labelStyle={{ color: 'var(--sp-on-surface)', fontWeight: 600 }}
-                        formatter={(value: number) => [formatCurrency(value), '']}
-                      />
-                      <Area
-                        type="monotone"
-                        dataKey="income"
-                        name="Income"
-                        stroke="#006c4f"
-                        strokeWidth={2}
-                        fill="url(#incomeGrad)"
-                      />
-                      <Area
-                        type="monotone"
-                        dataKey="expense"
-                        name="Expense"
-                        stroke="#ba1a1a"
-                        strokeWidth={2}
-                        fill="url(#expenseGrad)"
-                      />
-                      <Legend
-                        verticalAlign="top"
-                        align="right"
-                        iconType="circle"
-                        iconSize={8}
-                        wrapperStyle={{ fontSize: 11, color: 'var(--sp-on-surface-variant)' }}
-                      />
-                    </AreaChart>
-                  </ResponsiveContainer>
-                </div>
-              </motion.div>
-            )}
+            <motion.div custom={1} variants={fadeInUp} className="card-premium rounded-2xl p-3 text-center">
+              <span
+                className="ms text-xl"
+                style={{ color: '#059669' }}
+              >
+                today
+              </span>
+              <p
+                className="text-xs mt-1.5 font-medium"
+                style={{ color: 'var(--sp-on-surface-variant, #64748b)' }}
+              >
+                Avg. Daily
+              </p>
+              <p
+                className="text-sm font-bold mt-0.5 truncate"
+                style={{ color: 'var(--sp-on-surface, #1e293b)' }}
+              >
+                {formatCurrency(Math.round(avgDailySpending))}
+              </p>
+            </motion.div>
 
-            {/* ─── Expense Breakdown (Pie/Donut) ─── */}
-            {expenseBreakdown.length > 0 && (
-              <motion.div variants={fadeInUp} custom={2} className="glass-card rounded-3xl p-4 standard-shadow">
-                <div className="flex items-center gap-2 mb-4">
-                  <span className="ms text-[var(--sp-tertiary)]" style={{ fontSize: 20 }}>donut_large</span>
-                  <h3 className="text-sm font-semibold text-[var(--sp-on-surface)]">Expense Breakdown</h3>
-                </div>
-                <div className="flex items-center gap-4">
-                  <div className="w-[140px] h-[140px] shrink-0">
-                    <ResponsiveContainer width="100%" height="100%">
+            <motion.div custom={2} variants={fadeInUp} className="card-premium rounded-2xl p-3 text-center">
+              <span
+                className="ms text-xl"
+                style={{ color: '#f59e0b' }}
+              >
+                trophy
+              </span>
+              <p
+                className="text-xs mt-1.5 font-medium"
+                style={{ color: 'var(--sp-on-surface-variant, #64748b)' }}
+              >
+                Top Category
+              </p>
+              <p
+                className="text-sm font-bold mt-0.5 truncate capitalize"
+                style={{ color: 'var(--sp-on-surface, #1e293b)' }}
+              >
+                {topCategory.name}
+              </p>
+            </motion.div>
+          </motion.div>
+
+          {/* Chart type toggle */}
+          <motion.div
+            custom={3}
+            variants={fadeInUp}
+            initial="hidden"
+            animate="visible"
+            className="card-premium rounded-2xl p-1.5 flex"
+          >
+            <button
+              onClick={() => setChartType('bar')}
+              className="flex-1 py-2.5 rounded-xl text-sm font-medium flex items-center justify-center gap-1.5 transition-all touch-feedback"
+              style={{
+                background: chartType === 'bar' ? 'var(--sp-primary, #2563eb)' : 'transparent',
+                color: chartType === 'bar' ? '#fff' : 'var(--sp-on-surface-variant, #64748b)',
+              }}
+            >
+              <span className="ms text-lg">bar_chart</span>
+              Monthly
+            </button>
+            <button
+              onClick={() => setChartType('pie')}
+              className="flex-1 py-2.5 rounded-xl text-sm font-medium flex items-center justify-center gap-1.5 transition-all touch-feedback"
+              style={{
+                background: chartType === 'pie' ? 'var(--sp-primary, #2563eb)' : 'transparent',
+                color: chartType === 'pie' ? '#fff' : 'var(--sp-on-surface-variant, #64748b)',
+              }}
+            >
+              <span className="ms text-lg">donut_large</span>
+              By Category
+            </button>
+          </motion.div>
+
+          {/* Chart area */}
+          <AnimatePresence mode="wait">
+            {chartType === 'bar' ? (
+              <motion.div
+                key="bar"
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -20 }}
+                className="card-premium rounded-2xl p-4"
+              >
+                <h3
+                  className="text-sm font-semibold mb-4"
+                  style={{ color: 'var(--sp-on-surface, #1e293b)' }}
+                >
+                  Monthly Spending (Last 6 Months)
+                </h3>
+                <ResponsiveContainer width="100%" height={220}>
+                  <BarChart data={monthlyData} margin={{ top: 5, right: 5, left: -20, bottom: 5 }}>
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      stroke="var(--sp-outline-variant, #e2e8f0)"
+                      vertical={false}
+                    />
+                    <XAxis
+                      dataKey="month"
+                      axisLine={false}
+                      tickLine={false}
+                      tick={{ fontSize: 11, fill: 'var(--sp-on-surface-variant, #64748b)' }}
+                    />
+                    <YAxis
+                      axisLine={false}
+                      tickLine={false}
+                      tick={{ fontSize: 11, fill: 'var(--sp-on-surface-variant, #64748b)' }}
+                      tickFormatter={(v: number) =>
+                        v >= 1000000
+                          ? `${(v / 1000000).toFixed(0)}M`
+                          : v >= 1000
+                          ? `${(v / 1000).toFixed(0)}K`
+                          : String(v)
+                      }
+                    />
+                    <Tooltip content={<BarTooltip />} />
+                    <Bar
+                      dataKey="amount"
+                      fill="var(--sp-primary, #2563eb)"
+                      radius={[6, 6, 0, 0]}
+                      maxBarSize={40}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+
+                {monthlyData.every((m) => m.amount === 0) && (
+                  <div className="text-center py-4">
+                    <span className="ms text-3xl" style={{ color: 'var(--sp-on-surface-variant, #94a3b8)' }}>
+                      bar_chart
+                    </span>
+                    <p className="text-xs mt-2" style={{ color: 'var(--sp-on-surface-variant, #64748b)' }}>
+                      No spending data for the last 6 months
+                    </p>
+                  </div>
+                )}
+              </motion.div>
+            ) : (
+              <motion.div
+                key="pie"
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -20 }}
+                className="card-premium rounded-2xl p-4"
+              >
+                <h3
+                  className="text-sm font-semibold mb-4"
+                  style={{ color: 'var(--sp-on-surface, #1e293b)' }}
+                >
+                  Spending by Category
+                </h3>
+
+                {categoryData.length === 0 ? (
+                  <div className="text-center py-8">
+                    <span className="ms text-3xl" style={{ color: 'var(--sp-on-surface-variant, #94a3b8)' }}>
+                      donut_large
+                    </span>
+                    <p className="text-xs mt-2" style={{ color: 'var(--sp-on-surface-variant, #64748b)' }}>
+                      No category spending data available
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    <ResponsiveContainer width="100%" height={220}>
                       <PieChart>
                         <Pie
-                          data={expenseBreakdown}
+                          data={categoryData}
                           cx="50%"
                           cy="50%"
-                          innerRadius={40}
-                          outerRadius={65}
+                          innerRadius={50}
+                          outerRadius={85}
                           paddingAngle={3}
-                          dataKey="amount"
-                          nameKey="category"
+                          dataKey="value"
+                          label={categoryData.length <= 6 ? renderPieLabel : false}
+                          labelLine={false}
                         >
-                          {expenseBreakdown.map((_, idx) => (
-                            <Cell key={idx} fill={PIE_COLORS[idx % PIE_COLORS.length]} />
+                          {categoryData.map((_, index) => (
+                            <Cell
+                              key={`cell-${index}`}
+                              fill={getCategoryColor(index)}
+                              stroke="none"
+                            />
                           ))}
                         </Pie>
-                        <Tooltip
-                          contentStyle={{
-                            backgroundColor: 'var(--sp-surface-container-lowest)',
-                            border: '1px solid var(--sp-outline-variant)',
-                            borderRadius: 12,
-                            fontSize: 12,
-                            boxShadow: '0 4px 20px rgba(0,0,0,0.05)',
-                          }}
-                          formatter={(value: number) => [formatCurrency(value), '']}
+                        <Tooltip content={<PieTooltip />} />
+                        <Legend
+                          verticalAlign="bottom"
+                          iconType="circle"
+                          iconSize={8}
+                          wrapperStyle={{ fontSize: '11px', color: 'var(--sp-on-surface, #1e293b)' }}
+                          formatter={(value: string) => (
+                            <span style={{ color: 'var(--sp-on-surface, #475569)' }} className="capitalize">
+                              {value}
+                            </span>
+                          )}
                         />
                       </PieChart>
                     </ResponsiveContainer>
-                  </div>
-                  <div className="flex-1 space-y-2 max-h-[140px] overflow-y-auto no-scrollbar">
-                    {expenseBreakdown.slice(0, 6).map((item, idx) => (
-                      <div key={item.category} className="flex items-center gap-2">
-                        <div
-                          className="w-3 h-3 rounded-full shrink-0"
-                          style={{ backgroundColor: PIE_COLORS[idx % PIE_COLORS.length] }}
-                        />
-                        <span className="text-xs text-[var(--sp-on-surface-variant)] capitalize flex-1 truncate">
-                          {item.category}
-                        </span>
-                        <span className="text-xs font-semibold text-[var(--sp-on-surface)]">
-                          {formatCurrency(item.amount, filteredTransactions[0]?.currency || 'IDR')}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </motion.div>
-            )}
 
-            {/* ─── Income Sources (Bar Chart) ─── */}
-            {incomeSources.length > 0 && (
-              <motion.div variants={fadeInUp} custom={3} className="glass-card rounded-3xl p-4 standard-shadow">
-                <div className="flex items-center gap-2 mb-4">
-                  <span className="ms text-[var(--sp-secondary)]" style={{ fontSize: 20 }}>bar_chart</span>
-                  <h3 className="text-sm font-semibold text-[var(--sp-on-surface)]">Income Sources</h3>
-                </div>
-                <div className="w-full h-[180px]">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={incomeSources} margin={{ top: 5, right: 5, left: -20, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="var(--sp-outline-variant)" vertical={false} />
-                      <XAxis
-                        dataKey="type"
-                        tick={{ fill: 'var(--sp-on-surface-variant)', fontSize: 10 }}
-                        axisLine={false}
-                        tickLine={false}
-                        tickFormatter={(v: string) => v.replace('_', ' ')}
-                      />
-                      <YAxis
-                        tick={{ fill: 'var(--sp-on-surface-variant)', fontSize: 10 }}
-                        axisLine={false}
-                        tickLine={false}
-                        tickFormatter={(v: number) => {
-                          if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
-                          if (v >= 1_000) return `${(v / 1_000).toFixed(0)}K`;
-                          return v.toString();
-                        }}
-                      />
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: 'var(--sp-surface-container-lowest)',
-                          border: '1px solid var(--sp-outline-variant)',
-                          borderRadius: 12,
-                          fontSize: 12,
-                          boxShadow: '0 4px 20px rgba(0,0,0,0.05)',
-                        }}
-                        formatter={(value: number) => [formatCurrency(value), '']}
-                      />
-                      <Bar dataKey="amount" name="Amount" radius={[6, 6, 0, 0]}>
-                        {incomeSources.map((_, idx) => (
-                          <Cell key={idx} fill={CHART_COLORS[idx % CHART_COLORS.length]} />
-                        ))}
-                      </Bar>
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </motion.div>
-            )}
-
-            {/* ─── Spending Categories List ─── */}
-            {spendingCategories.length > 0 && (
-              <motion.div variants={fadeInUp} custom={4} className="glass-card rounded-3xl p-4 standard-shadow">
-                <div className="flex items-center gap-2 mb-4">
-                  <span className="ms text-[var(--sp-primary)]" style={{ fontSize: 20 }}>category</span>
-                  <h3 className="text-sm font-semibold text-[var(--sp-on-surface)]">Spending Categories</h3>
-                </div>
-                <div className="space-y-1 max-h-[320px] overflow-y-auto custom-scrollbar">
-                  {spendingCategories.map((item, idx) => (
-                    <motion.div
-                      key={item.category}
-                      initial={{ opacity: 0, x: -10 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      transition={{ delay: idx * 0.05, duration: 0.3 }}
-                      className="flex items-center gap-3 p-2.5 rounded-xl hover:bg-[var(--sp-surface-container-low)] transition-colors"
-                    >
-                      {/* Icon */}
-                      <div
-                        className={`w-9 h-9 rounded-xl ${item.meta.bgColor} ${item.meta.darkBgColor} flex items-center justify-center shrink-0`}
-                      >
-                        <span className={`${item.meta.color}`} style={{ fontSize: 18, fontFamily: "'Material Symbols Outlined'" }}>
-                          {item.meta.icon}
-                        </span>
-                      </div>
-
-                      {/* Name + Progress */}
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="text-sm font-medium text-[var(--sp-on-surface)] capitalize truncate">
-                            {item.category}
-                          </span>
-                          <span className="text-xs font-semibold text-[var(--sp-on-surface)] shrink-0 ml-2">
-                            {formatCurrency(item.amount, filteredTransactions[0]?.currency || 'IDR')}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <div className="flex-1 h-1.5 rounded-full bg-[var(--sp-surface-container-high)]">
-                            <motion.div
-                              className="h-full rounded-full"
-                              style={{ backgroundColor: CHART_COLORS[idx % CHART_COLORS.length] }}
-                              initial={{ width: 0 }}
-                              animate={{ width: `${item.percentage}%` }}
-                              transition={{ duration: 0.6, delay: idx * 0.05, ease: [0.16, 1, 0.3, 1] }}
+                    {/* Category breakdown list */}
+                    <div className="mt-4 space-y-2.5">
+                      {categoryData.map((cat, i) => {
+                        const pct = totalSpending > 0 ? (cat.value / totalSpending) * 100 : 0;
+                        return (
+                          <div key={cat.name} className="flex items-center gap-3">
+                            <div
+                              className="w-3 h-3 rounded-full shrink-0"
+                              style={{ background: getCategoryColor(i) }}
                             />
+                            <span
+                              className="text-xs capitalize flex-1 truncate"
+                              style={{ color: 'var(--sp-on-surface, #1e293b)' }}
+                            >
+                              {cat.name}
+                            </span>
+                            <span
+                              className="text-xs font-semibold"
+                              style={{ color: 'var(--sp-on-surface, #1e293b)' }}
+                            >
+                              {formatCurrency(cat.value)}
+                            </span>
+                            <span
+                              className="text-xs w-10 text-right"
+                              style={{ color: 'var(--sp-on-surface-variant, #64748b)' }}
+                            >
+                              {pct.toFixed(1)}%
+                            </span>
                           </div>
-                          <span className="text-[10px] font-semibold text-[var(--sp-on-surface-variant)] shrink-0 w-9 text-right">
-                            {item.percentage.toFixed(1)}%
-                          </span>
-                        </div>
-                      </div>
-                    </motion.div>
-                  ))}
-                </div>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
               </motion.div>
             )}
-          </motion.div>
-        )}
-      </div>
-    </motion.div>
-  );
-}
-
-// ─── Comparison Card Sub-Component ───────────────────────────────────
-
-function ComparisonCard({
-  label,
-  current,
-  previous,
-  currency,
-  positive = false,
-}: {
-  label: string;
-  current: number;
-  previous: number;
-  currency: string;
-  positive?: boolean;
-}) {
-  const diff = previous > 0 ? ((current - previous) / previous) * 100 : 0;
-  const isPositive = diff >= 0;
-
-  return (
-    <div className="glass-card rounded-2xl p-3 standard-shadow flex flex-col gap-1.5">
-      <span className="text-[10px] font-medium text-[var(--sp-on-surface-variant)] uppercase tracking-wider">
-        {label}
-      </span>
-      <span className="text-sm font-bold text-[var(--sp-on-surface)] leading-tight truncate">
-        {formatCurrency(current, currency)}
-      </span>
-      {previous > 0 && (
-        <div className="flex items-center gap-0.5">
-          <span
-            className={`ms-filled ${positive ? (isPositive ? 'text-[var(--sp-secondary)]' : 'text-[var(--sp-error)]') : (isPositive ? 'text-[var(--sp-error)]' : 'text-[var(--sp-secondary)]')}`}
-            style={{ fontSize: 14 }}
-          >
-            {isPositive ? 'trending_up' : 'trending_down'}
-          </span>
-          <span
-            className={`text-[10px] font-semibold ${
-              positive
-                ? isPositive
-                  ? 'text-[var(--sp-secondary)]'
-                  : 'text-[var(--sp-error)]'
-                : isPositive
-                  ? 'text-[var(--sp-error)]'
-                  : 'text-[var(--sp-secondary)]'
-            }`}
-          >
-            {Math.abs(diff).toFixed(1)}%
-          </span>
+          </AnimatePresence>
         </div>
       )}
-    </div>
+    </motion.div>
   );
 }
