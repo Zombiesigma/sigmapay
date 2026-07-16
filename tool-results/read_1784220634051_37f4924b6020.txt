@@ -1,0 +1,1126 @@
+     1→'use client';
+     2→
+     3→import { useState, useEffect, useRef, useCallback, type KeyboardEvent } from 'react';
+     4→import { motion, AnimatePresence } from 'framer-motion';
+     5→import { toast } from 'sonner';
+     6→import { useAppStore } from '@/store/useAppStore';
+     7→import { registerWithEmail, loginWithEmail, resetPassword } from '@/services/firebase';
+     8→
+     9→// ─── Animation Variants ──────────────────────────────────────────────
+    10→
+    11→const pageVariants = {
+    12→  initial: { opacity: 0, y: 30 },
+    13→  animate: { opacity: 1, y: 0, transition: { duration: 0.4, ease: [0.16, 1, 0.3, 1] } },
+    14→  exit: { opacity: 0, y: -20, transition: { duration: 0.25, ease: [0.4, 0, 1, 1] } },
+    15→};
+    16→
+    17→const fadeUp = {
+    18→  hidden: { opacity: 0, y: 24 },
+    19→  visible: (i: number) => ({
+    20→    opacity: 1,
+    21→    y: 0,
+    22→    transition: { duration: 0.5, delay: i * 0.07, ease: [0.16, 1, 0.3, 1] },
+    23→  }),
+    24→};
+    25→
+    26→const stagger = {
+    27→  hidden: {},
+    28→  visible: { transition: { staggerChildren: 0.07 } },
+    29→};
+    30→
+    31→// ═══════════════════════════════════════════════════════════════════════
+    32→// 1. SplashScreen
+    33→// ═══════════════════════════════════════════════════════════════════════
+    34→
+    35→export function SplashScreen() {
+    36→  const setScreen = useAppStore((s) => s.setScreen);
+    37→  const isAuthenticated = useAppStore((s) => s.isAuthenticated);
+    38→
+    39→  useEffect(() => {
+    40→    const t = setTimeout(() => {
+    41→      if (isAuthenticated) {
+    42→        setScreen('dashboard');
+    43→      } else {
+    44→        setScreen('onboarding-1');
+    45→      }
+    46→    }, 2800);
+    47→    return () => clearTimeout(t);
+    48→  }, [setScreen, isAuthenticated]);
+    49→
+    50→  return (
+    51→    <motion.div
+    52→      className="relative flex min-h-dvh flex-col items-center justify-center overflow-hidden bg-gradient-to-br from-[#1e3a8a] via-[#2563eb] to-[#7c3aed]"
+    53→      initial={{ opacity: 0 }}
+    54→      animate={{ opacity: 1 }}
+    55→      exit={{ opacity: 0 }}
+    56→    >
+    57→      {/* Animated mesh background */}
+    58→      <div className="pointer-events-none absolute inset-0">
+    59→        <div className="absolute top-[20%] left-[10%] w-64 h-64 bg-white/10 rounded-full blur-3xl animate-pulse-soft" />
+    60→        <div className="absolute bottom-[20%] right-[10%] w-80 h-80 bg-purple-400/10 rounded-full blur-3xl animate-pulse-soft" style={{ animationDelay: '1.5s' }} />
+    61→        <div className="absolute top-[50%] left-[50%] w-40 h-40 bg-blue-300/15 rounded-full blur-2xl animate-float" />
+    62→      </div>
+    63→
+    64→      <motion.div
+    65→        className="relative z-10 flex flex-col items-center"
+    66→        initial={{ scale: 0.8, opacity: 0 }}
+    67→        animate={{ scale: 1, opacity: 1 }}
+    68→        transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
+    69→      >
+    70→        {/* Logo */}
+    71→        <div className="relative mb-6">
+    72→          <div className="w-20 h-20 rounded-2xl bg-white/15 backdrop-blur-xl flex items-center justify-center border border-white/20 shadow-premium">
+    73→            <svg className="w-10 h-10 text-white fill-none stroke-white stroke-[3]" viewBox="0 0 100 100">
+    74→              <path className="logo-draw" d="M20,80 L50,20 L80,80 M35,50 L65,50" />
+    75→            </svg>
+    76→          </div>
+    77→          <div className="absolute -inset-4 bg-white/10 rounded-3xl blur-xl -z-10" />
+    78→        </div>
+    79→
+    80→        {/* Brand */}
+    81→        <motion.h1
+    82→          className="text-3xl font-extrabold text-white tracking-tight"
+    83→          initial={{ opacity: 0, y: 10 }}
+    84→          animate={{ opacity: 1, y: 0 }}
+    85→          transition={{ delay: 0.5, duration: 0.5 }}
+    86→        >
+    87→          SigmaPay
+    88→        </motion.h1>
+    89→        <motion.p
+    90→          className="text-white/60 text-sm font-medium mt-1 tracking-widest uppercase"
+    91→          initial={{ opacity: 0 }}
+    92→          animate={{ opacity: 1 }}
+    93→          transition={{ delay: 0.8, duration: 0.5 }}
+    94→        >
+    95→          Smart Financial Ecosystem
+    96→        </motion.p>
+    97→      </motion.div>
+    98→
+    99→      {/* Bottom loader */}
+   100→      <motion.div
+   101→        className="absolute bottom-12 flex flex-col items-center gap-3"
+   102→        initial={{ opacity: 0 }}
+   103→        animate={{ opacity: 1 }}
+   104→        transition={{ delay: 1.2, duration: 0.5 }}
+   105→      >
+   106→        <div className="w-6 h-6 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+   107→        <p className="text-white/40 text-xs tracking-wide">Loading your experience...</p>
+   108→      </motion.div>
+   109→    </motion.div>
+   110→  );
+   111→}
+   112→
+   113→// ═══════════════════════════════════════════════════════════════════════
+   114→// 2. Onboarding1
+   115→// ═══════════════════════════════════════════════════════════════════════
+   116→
+   117→export function Onboarding1() {
+   118→  const setScreen = useAppStore((s) => s.setScreen);
+   119→  const goBack = useAppStore((s) => s.goBack);
+   120→
+   121→  return (
+   122→    <motion.div
+   123→      className="relative flex min-h-dvh flex-col bg-[var(--sp-surface)]"
+   124→      variants={pageVariants}
+   125→      initial="initial"
+   126→      animate="animate"
+   127→      exit="exit"
+   128→    >
+   129→      {/* Decorative top */}
+   130→      <div className="absolute top-0 left-0 right-0 h-[45%] bg-gradient-to-br from-[#1e3a8a] via-[#2563eb] to-[#6d28d9] rounded-b-[2.5rem] overflow-hidden">
+   131→        <div className="absolute top-[20%] left-[15%] w-48 h-48 bg-white/10 rounded-full blur-3xl" />
+   132→        <div className="absolute bottom-[10%] right-[15%] w-36 h-36 bg-purple-400/15 rounded-full blur-2xl" />
+   133→      </div>
+   134→
+   135→      <div className="relative z-10 flex flex-1 flex-col px-6 pt-16">
+   136→        {/* Skip */}
+   137→        <div className="flex justify-end mb-8">
+   138→          <button onClick={() => setScreen('auth-entry')} className="btn-ghost text-sm">
+   139→            Skip
+   140→          </button>
+   141→        </div>
+   142→
+   143→        {/* Illustration area */}
+   144→        <motion.div
+   145→          className="flex items-center justify-center py-8"
+   146→          initial={{ opacity: 0, scale: 0.9 }}
+   147→          animate={{ opacity: 1, scale: 1 }}
+   148→          transition={{ delay: 0.2, duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
+   149→        >
+   150→          <div className="w-56 h-56 rounded-3xl bg-white/10 backdrop-blur-md border border-white/20 flex items-center justify-center shadow-elevated">
+   151→            <span className="ms text-[80px] text-white">account_balance_wallet</span>
+   152→          </div>
+   153→        </motion.div>
+   154→
+   155→        {/* Content */}
+   156→        <motion.div
+   157→          className="flex-1 flex flex-col justify-end pb-6"
+   158→          variants={stagger}
+   159→          initial="hidden"
+   160→          animate="visible"
+   161→        >
+   162→          <motion.h2 variants={fadeUp} custom={0} className="text-2xl font-bold text-[var(--sp-on-surface)] leading-tight">
+   163→            Your Money, <br />
+   164→            <span className="text-[var(--sp-primary)]">Your Control</span>
+   165→          </motion.h2>
+   166→          <motion.p variants={fadeUp} custom={1} className="text-[var(--sp-on-surface-variant)] text-[15px] leading-relaxed mt-3">
+   167→            Manage multiple wallets, make instant payments, and track every transaction with real-time insights. All in one secure platform.
+   168→          </motion.p>
+   169→
+   170→          {/* Dots indicator */}
+   171→          <motion.div variants={fadeUp} custom={2} className="flex gap-2 mt-6 mb-6">
+   172→            <div className="w-8 h-2 rounded-full bg-[var(--sp-primary)]" />
+   173→            <div className="w-2 h-2 rounded-full bg-[var(--sp-surface-container-high)]" />
+   174→            <div className="w-2 h-2 rounded-full bg-[var(--sp-surface-container-high)]" />
+   175→          </motion.div>
+   176→
+   177→          {/* CTA */}
+   178→          <motion.button
+   179→            variants={fadeUp}
+   180→            custom={3}
+   181→            onClick={() => setScreen('onboarding-2')}
+   182→            className="btn-primary w-full flex items-center justify-center gap-2 text-base"
+   183→          >
+   184→            Next
+   185→            <span className="ms text-xl">arrow_forward</span>
+   186→          </motion.button>
+   187→        </motion.div>
+   188→      </div>
+   189→    </motion.div>
+   190→  );
+   191→}
+   192→
+   193→// ═══════════════════════════════════════════════════════════════════════
+   194→// 3. Onboarding2
+   195→// ═══════════════════════════════════════════════════════════════════════
+   196→
+   197→export function Onboarding2() {
+   198→  const setScreen = useAppStore((s) => s.setScreen);
+   199→  const goBack = useAppStore((s) => s.goBack);
+   200→
+   201→  return (
+   202→    <motion.div
+   203→      className="relative flex min-h-dvh flex-col bg-[var(--sp-surface)]"
+   204→      variants={pageVariants}
+   205→      initial="initial"
+   206→      animate="animate"
+   207→      exit="exit"
+   208→    >
+   209→      <div className="absolute top-0 left-0 right-0 h-[45%] bg-gradient-to-br from-[#047857] via-[#059669] to-[#2563eb] rounded-b-[2.5rem] overflow-hidden">
+   210→        <div className="absolute top-[20%] right-[15%] w-48 h-48 bg-white/10 rounded-full blur-3xl" />
+   211→        <div className="absolute bottom-[10%] left-[15%] w-36 h-36 bg-emerald-400/15 rounded-full blur-2xl" />
+   212→      </div>
+   213→
+   214→      <div className="relative z-10 flex flex-1 flex-col px-6 pt-16">
+   215→        <div className="flex justify-end mb-8">
+   216→          <button onClick={() => setScreen('auth-entry')} className="btn-ghost text-sm">
+   217→            Skip
+   218→          </button>
+   219→        </div>
+   220→
+   221→        <motion.div
+   222→          className="flex items-center justify-center py-8"
+   223→          initial={{ opacity: 0, scale: 0.9 }}
+   224→          animate={{ opacity: 1, scale: 1 }}
+   225→          transition={{ delay: 0.2, duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
+   226→        >
+   227→          <div className="w-56 h-56 rounded-3xl bg-white/10 backdrop-blur-md border border-white/20 flex items-center justify-center shadow-elevated">
+   228→            <span className="ms text-[80px] text-white">insights</span>
+   229→          </div>
+   230→        </motion.div>
+   231→
+   232→        <motion.div
+   233→          className="flex-1 flex flex-col justify-end pb-6"
+   234→          variants={stagger}
+   235→          initial="hidden"
+   236→          animate="visible"
+   237→        >
+   238→          <motion.h2 variants={fadeUp} custom={0} className="text-2xl font-bold text-[var(--sp-on-surface)] leading-tight">
+   239→            Smart Insights, <br />
+   240→            <span className="text-[var(--sp-secondary)]">Smarter Decisions</span>
+   241→          </motion.h2>
+   242→          <motion.p variants={fadeUp} custom={1} className="text-[var(--sp-on-surface-variant)] text-[15px] leading-relaxed mt-3">
+   243→            AI-powered analytics, spending patterns, and personalized recommendations to help you grow your wealth effortlessly.
+   244→          </motion.p>
+   245→
+   246→          <motion.div variants={fadeUp} custom={2} className="flex gap-2 mt-6 mb-6">
+   247→            <div className="w-2 h-2 rounded-full bg-[var(--sp-surface-container-high)]" />
+   248→            <div className="w-8 h-2 rounded-full bg-[var(--sp-secondary)]" />
+   249→            <div className="w-2 h-2 rounded-full bg-[var(--sp-surface-container-high)]" />
+   250→          </motion.div>
+   251→
+   252→          <motion.button
+   253→            variants={fadeUp}
+   254→            custom={3}
+   255→            onClick={() => setScreen('auth-entry')}
+   256→            className="btn-primary w-full flex items-center justify-center gap-2 text-base"
+   257→            style={{ background: 'var(--sp-secondary)', boxShadow: '0 2px 8px rgba(5, 150, 105, 0.3)' }}
+   258→          >
+   259→            Get Started
+   260→            <span className="ms text-xl">arrow_forward</span>
+   261→          </motion.button>
+   262→        </motion.div>
+   263→      </div>
+   264→    </motion.div>
+   265→  );
+   266→}
+   267→
+   268→// ═══════════════════════════════════════════════════════════════════════
+   269→// 4. AuthEntry
+   270→// ═══════════════════════════════════════════════════════════════════════
+   271→
+   272→export function AuthEntry() {
+   273→  const setScreen = useAppStore((s) => s.setScreen);
+   274→
+   275→  return (
+   276→    <motion.div
+   277→      className="relative flex min-h-dvh flex-col items-center justify-center bg-[var(--sp-surface)] px-6"
+   278→      variants={pageVariants}
+   279→      initial="initial"
+   280→      animate="animate"
+   281→      exit="exit"
+   282→    >
+   283→      {/* Background decorative elements */}
+   284→      <div className="pointer-events-none absolute top-[10%] right-[-10%] w-[300px] h-[300px] bg-[var(--sp-primary)] opacity-[0.04] rounded-full blur-[80px]" />
+   285→      <div className="pointer-events-none absolute bottom-[10%] left-[-10%] w-[300px] h-[300px] bg-[var(--sp-tertiary)] opacity-[0.04] rounded-full blur-[80px]" />
+   286→
+   287→      <motion.div className="w-full max-w-sm flex flex-col items-center" variants={stagger} initial="hidden" animate="visible">
+   288→        {/* Logo */}
+   289→        <motion.div variants={fadeUp} custom={0} className="mb-4">
+   290→          <div className="w-16 h-16 rounded-2xl bg-[var(--sp-primary)] flex items-center justify-center shadow-premium">
+   291→            <svg className="w-8 h-8 text-white fill-none stroke-white stroke-[3]" viewBox="0 0 100 100">
+   292→              <path d="M20,80 L50,20 L80,80 M35,50 L65,50" />
+   293→            </svg>
+   294→          </div>
+   295→        </motion.div>
+   296→
+   297→        <motion.h1 variants={fadeUp} custom={1} className="text-2xl font-bold text-[var(--sp-on-surface)]">
+   298→          Welcome to SigmaPay
+   299→        </motion.h1>
+   300→        <motion.p variants={fadeUp} custom={2} className="text-[var(--sp-on-surface-variant)] text-sm mt-2 text-center">
+   301→          Your smart financial ecosystem
+   302→        </motion.p>
+   303→
+   304→        {/* Login Button */}
+   305→        <motion.button
+   306→          variants={fadeUp}
+   307→          custom={3}
+   308→          onClick={() => setScreen('login')}
+   309→          className="btn-primary w-full mt-10 flex items-center justify-center gap-2"
+   310→        >
+   311→          <span className="ms text-xl ms-filled">login</span>
+   312→          Sign In
+   313→        </motion.button>
+   314→
+   315→        {/* Register Button */}
+   316→        <motion.button
+   317→          variants={fadeUp}
+   318→          custom={4}
+   319→          onClick={() => setScreen('register')}
+   320→          className="btn-secondary w-full mt-3 flex items-center justify-center gap-2"
+   321→        >
+   322→          <span className="ms text-xl">person_add</span>
+   323→          Create Account
+   324→        </motion.button>
+   325→
+   326→        {/* Divider */}
+   327→        <motion.div variants={fadeUp} custom={5} className="flex items-center gap-4 w-full mt-8 mb-4">
+   328→          <div className="flex-1 h-px bg-[var(--sp-outline-variant)]" />
+   329→          <span className="text-xs text-[var(--sp-on-surface-muted)] font-medium">or continue with</span>
+   330→          <div className="flex-1 h-px bg-[var(--sp-outline-variant)]" />
+   331→        </motion.div>
+   332→
+   333→        {/* Social Auth */}
+   334→        <motion.div variants={fadeUp} custom={6} className="flex gap-3 w-full">
+   335→          <button className="flex-1 card-premium flex items-center justify-center gap-2 py-3.5 hover-lift touch-feedback">
+   336→            <svg className="w-5 h-5" viewBox="0 0 24 24"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 01-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></svg>
+   337→            <span className="text-sm font-medium text-[var(--sp-on-surface)]">Google</span>
+   338→          </button>
+   339→          <button className="flex-1 card-premium flex items-center justify-center gap-2 py-3.5 hover-lift touch-feedback">
+   340→            <span className="ms text-xl text-[#07C160]">smartphone</span>
+   341→            <span className="text-sm font-medium text-[var(--sp-on-surface)]">Phone</span>
+   342→          </button>
+   343→        </motion.div>
+   344→
+   345→        {/* Terms */}
+   346→        <motion.p variants={fadeUp} custom={7} className="text-[11px] text-[var(--sp-on-surface-muted)] text-center mt-8 leading-relaxed px-4">
+   347→          By continuing, you agree to our{' '}
+   348→          <button onClick={() => setScreen('terms-of-service')} className="text-[var(--sp-primary)] font-medium underline-offset-2 hover:underline">
+   349→            Terms of Service
+   350→          </button>{' '}
+   351→          and{' '}
+   352→          <button onClick={() => setScreen('privacy-policy')} className="text-[var(--sp-primary)] font-medium underline-offset-2 hover:underline">
+   353→            Privacy Policy
+   354→          </button>
+   355→        </motion.p>
+   356→      </motion.div>
+   357→    </motion.div>
+   358→  );
+   359→}
+   360→
+   361→// ═══════════════════════════════════════════════════════════════════════
+   362→// 5. LoginScreen
+   363→// ═══════════════════════════════════════════════════════════════════════
+   364→
+   365→export function LoginScreen() {
+   366→  const setScreen = useAppStore((s) => s.setScreen);
+   367→  const goBack = useAppStore((s) => s.goBack);
+   368→  const [email, setEmail] = useState('');
+   369→  const [password, setPassword] = useState('');
+   370→  const [showPass, setShowPass] = useState(false);
+   371→  const [loading, setLoading] = useState(false);
+   372→  const [error, setError] = useState('');
+   373→
+   374→  const handleLogin = async () => {
+   375→    if (!email || !password) { setError('Please fill in all fields'); return; }
+   376→    setLoading(true);
+   377→    setError('');
+   378→    try {
+   379→      await loginWithEmail(email, password);
+   380→      toast.success('Welcome back!');
+   381→    } catch (e: unknown) {
+   382→      const msg = e instanceof Error ? e.message : 'Login failed';
+   383→      if (msg.includes('invalid-credential') || msg.includes('wrong-password')) {
+   384→        setError('Invalid email or password');
+   385→      } else if (msg.includes('user-not-found')) {
+   386→        setError('Account not found');
+   387→      } else if (msg.includes('too-many-requests')) {
+   388→        setError('Too many attempts. Please try again later.');
+   389→      } else {
+   390→        setError(msg);
+   391→      }
+   392→    } finally {
+   393→      setLoading(false);
+   394→    }
+   395→  };
+   396→
+   397→  return (
+   398→    <motion.div className="flex min-h-dvh flex-col bg-[var(--sp-surface)]" variants={pageVariants} initial="initial" animate="animate" exit="exit">
+   399→      {/* Header */}
+   400→      <div className="flex items-center px-5 pt-5 pb-2">
+   401→        <button onClick={goBack} className="touch-feedback w-10 h-10 rounded-xl bg-[var(--sp-surface-container-low)] flex items-center justify-center" aria-label="Back">
+   402→          <span className="ms text-[var(--sp-on-surface)]">arrow_back</span>
+   403→        </button>
+   404→      </div>
+   405→
+   406→      <motion.div className="flex-1 flex flex-col px-6 pt-4" variants={stagger} initial="hidden" animate="visible">
+   407→        <motion.h1 variants={fadeUp} custom={0} className="text-[28px] font-bold text-[var(--sp-on-surface)] leading-tight">
+   408→          Sign In
+   409→        </motion.h1>
+   410→        <motion.p variants={fadeUp} custom={1} className="text-[var(--sp-on-surface-variant)] text-[15px] mt-1.5">
+   411→          Welcome back! Enter your credentials.
+   412→        </motion.p>
+   413→
+   414→        {/* Error */}
+   415→        <AnimatePresence>
+   416→          {error && (
+   417→            <motion.div
+   418→              initial={{ opacity: 0, y: -8, height: 0 }}
+   419→              animate={{ opacity: 1, y: 0, height: 'auto' }}
+   420→              exit={{ opacity: 0, y: -8, height: 0 }}
+   421→              className="mt-5 rounded-xl bg-[var(--sp-error-container)] border border-[var(--sp-error)]/20 px-4 py-3 flex items-center gap-2"
+   422→            >
+   423→              <span className="ms text-lg text-[var(--sp-error)]">error</span>
+   424→              <p className="text-sm text-[var(--sp-on-error-container)]">{error}</p>
+   425→            </motion.div>
+   426→          )}
+   427→        </AnimatePresence>
+   428→
+   429→        {/* Form */}
+   430→        <motion.div variants={fadeUp} custom={2} className="mt-6 space-y-4">
+   431→          <div>
+   432→            <label className="block text-sm font-medium text-[var(--sp-on-surface)] mb-1.5">Email</label>
+   433→            <div className="relative">
+   434→              <span className="absolute left-4 top-1/2 -translate-y-1/2 ms text-[var(--sp-on-surface-muted)]">mail</span>
+   435→              <input
+   436→                type="email"
+   437→                value={email}
+   438→                onChange={(e) => setEmail(e.target.value)}
+   439→                placeholder="you@example.com"
+   440→                className="input-premium pl-11"
+   441→                autoComplete="email"
+   442→              />
+   443→            </div>
+   444→          </div>
+   445→
+   446→          <div>
+   447→            <label className="block text-sm font-medium text-[var(--sp-on-surface)] mb-1.5">Password</label>
+   448→            <div className="relative">
+   449→              <span className="absolute left-4 top-1/2 -translate-y-1/2 ms text-[var(--sp-on-surface-muted)]">lock</span>
+   450→              <input
+   451→                type={showPass ? 'text' : 'password'}
+   452→                value={password}
+   453→                onChange={(e) => setPassword(e.target.value)}
+   454→                placeholder="Enter your password"
+   455→                className="input-premium pl-11 pr-11"
+   456→                autoComplete="current-password"
+   457→              />
+   458→              <button
+   459→                type="button"
+   460→                onClick={() => setShowPass(!showPass)}
+   461→                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 touch-feedback rounded-lg hover:bg-[var(--sp-surface-container)]"
+   462→              >
+   463→                <span className="ms text-[var(--sp-on-surface-muted)]">{showPass ? 'visibility_off' : 'visibility'}</span>
+   464→              </button>
+   465→            </div>
+   466→          </div>
+   467→        </motion.div>
+   468→
+   469→        {/* Forgot Password */}
+   470→        <motion.div variants={fadeUp} custom={3} className="flex justify-end mt-3">
+   471→          <button onClick={() => setScreen('forgot-password')} className="text-sm font-medium text-[var(--sp-primary)] hover:underline underline-offset-2">
+   472→            Forgot Password?
+   473→          </button>
+   474→        </motion.div>
+   475→
+   476→        {/* CTA */}
+   477→        <motion.button
+   478→          variants={fadeUp}
+   479→          custom={4}
+   480→          onClick={handleLogin}
+   481→          disabled={loading}
+   482→          className="btn-primary w-full mt-8 flex items-center justify-center gap-2"
+   483→        >
+   484→          {loading ? (
+   485→            <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+   486→          ) : (
+   487→            <>
+   488→              Sign In
+   489→              <span className="ms text-xl">arrow_forward</span>
+   490→            </>
+   491→          )}
+   492→        </motion.button>
+   493→
+   494→        {/* Divider */}
+   495→        <motion.div variants={fadeUp} custom={5} className="flex items-center gap-3 mt-6 mb-4">
+   496→          <div className="flex-1 h-px bg-[var(--sp-outline-variant)]" />
+   497→          <span className="text-xs text-[var(--sp-on-surface-muted)]">or</span>
+   498→          <div className="flex-1 h-px bg-[var(--sp-outline-variant)]" />
+   499→        </motion.div>
+   500→
+   501→        {/* Social */}
+   502→        <motion.div variants={fadeUp} custom={6} className="flex gap-3">
+   503→          <button className="flex-1 card-premium flex items-center justify-center gap-2 py-3 hover-lift touch-feedback">
+   504→            <svg className="w-5 h-5" viewBox="0 0 24 24"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 01-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></svg>
+   505→          </button>
+   506→          <button className="flex-1 card-premium flex items-center justify-center gap-2 py-3 hover-lift touch-feedback">
+   507→            <span className="ms text-xl text-[#07C160]">smartphone</span>
+   508→          </button>
+   509→        </motion.div>
+   510→
+   511→        {/* Register link */}
+   512→        <motion.p variants={fadeUp} custom={7} className="text-center text-sm text-[var(--sp-on-surface-variant)] mt-6 pb-6">
+   513→          Don&apos;t have an account?{' '}
+   514→          <button onClick={() => setScreen('register')} className="font-semibold text-[var(--sp-primary)] hover:underline underline-offset-2">
+   515→            Sign Up
+   516→          </button>
+   517→        </motion.p>
+   518→      </motion.div>
+   519→    </motion.div>
+   520→  );
+   521→}
+   522→
+   523→// ═══════════════════════════════════════════════════════════════════════
+   524→// 6. RegisterScreen
+   525→// ═══════════════════════════════════════════════════════════════════════
+   526→
+   527→export function RegisterScreen() {
+   528→  const setScreen = useAppStore((s) => s.setScreen);
+   529→  const goBack = useAppStore((s) => s.goBack);
+   530→  const [fullName, setFullName] = useState('');
+   531→  const [email, setEmail] = useState('');
+   532→  const [phone, setPhone] = useState('');
+   533→  const [password, setPassword] = useState('');
+   534→  const [showPass, setShowPass] = useState(false);
+   535→  const [loading, setLoading] = useState(false);
+   536→  const [error, setError] = useState('');
+   537→  const [agreeTerms, setAgreeTerms] = useState(false);
+   538→
+   539→  const handleRegister = async () => {
+   540→    if (!fullName || !email || !phone || !password) { setError('Please fill in all fields'); return; }
+   541→    if (password.length < 8) { setError('Password must be at least 8 characters'); return; }
+   542→    if (!agreeTerms) { setError('Please agree to the terms'); return; }
+   543→    setLoading(true);
+   544→    setError('');
+   545→    try {
+   546→      await registerWithEmail(email, password, fullName, phone);
+   547→      setScreen('pin-entry');
+   548→    } catch (e: unknown) {
+   549→      const msg = e instanceof Error ? e.message : 'Registration failed';
+   550→      if (msg.includes('email-already-in-use')) {
+   551→        setError('Email already registered');
+   552→      } else if (msg.includes('weak-password')) {
+   553→        setError('Password is too weak');
+   554→      } else {
+   555→        setError(msg);
+   556→      }
+   557→    } finally {
+   558→      setLoading(false);
+   559→    }
+   560→  };
+   561→
+   562→  return (
+   563→    <motion.div className="flex min-h-dvh flex-col bg-[var(--sp-surface)]" variants={pageVariants} initial="initial" animate="animate" exit="exit">
+   564→      <div className="flex items-center px-5 pt-5 pb-2">
+   565→        <button onClick={goBack} className="touch-feedback w-10 h-10 rounded-xl bg-[var(--sp-surface-container-low)] flex items-center justify-center" aria-label="Back">
+   566→          <span className="ms text-[var(--sp-on-surface)]">arrow_back</span>
+   567→        </button>
+   568→      </div>
+   569→
+   570→      <motion.div className="flex-1 flex flex-col px-6 pt-4 pb-8 overflow-y-auto no-scrollbar" variants={stagger} initial="hidden" animate="visible">
+   571→        <motion.h1 variants={fadeUp} custom={0} className="text-[28px] font-bold text-[var(--sp-on-surface)] leading-tight">
+   572→          Create Account
+   573→        </motion.h1>
+   574→        <motion.p variants={fadeUp} custom={1} className="text-[var(--sp-on-surface-variant)] text-[15px] mt-1.5">
+   575→          Start your financial journey today.
+   576→        </motion.p>
+   577→
+   578→        <AnimatePresence>
+   579→          {error && (
+   580→            <motion.div initial={{ opacity: 0, y: -8, height: 0 }} animate={{ opacity: 1, y: 0, height: 'auto' }} exit={{ opacity: 0, y: -8, height: 0 }}
+   581→              className="mt-5 rounded-xl bg-[var(--sp-error-container)] border border-[var(--sp-error)]/20 px-4 py-3 flex items-center gap-2">
+   582→              <span className="ms text-lg text-[var(--sp-error)]">error</span>
+   583→              <p className="text-sm text-[var(--sp-on-error-container)]">{error}</p>
+   584→            </motion.div>
+   585→          )}
+   586→        </AnimatePresence>
+   587→
+   588→        <motion.div variants={fadeUp} custom={2} className="mt-6 space-y-4">
+   589→          <div>
+   590→            <label className="block text-sm font-medium text-[var(--sp-on-surface)] mb-1.5">Full Name</label>
+   591→            <div className="relative">
+   592→              <span className="absolute left-4 top-1/2 -translate-y-1/2 ms text-[var(--sp-on-surface-muted)]">person</span>
+   593→              <input type="text" value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="John Doe" className="input-premium pl-11" />
+   594→            </div>
+   595→          </div>
+   596→          <div>
+   597→            <label className="block text-sm font-medium text-[var(--sp-on-surface)] mb-1.5">Email</label>
+   598→            <div className="relative">
+   599→              <span className="absolute left-4 top-1/2 -translate-y-1/2 ms text-[var(--sp-on-surface-muted)]">mail</span>
+   600→              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" className="input-premium pl-11" autoComplete="email" />
+   601→            </div>
+   602→          </div>
+   603→          <div>
+   604→            <label className="block text-sm font-medium text-[var(--sp-on-surface)] mb-1.5">Phone Number</label>
+   605→            <div className="relative">
+   606→              <span className="absolute left-4 top-1/2 -translate-y-1/2 ms text-[var(--sp-on-surface-muted)]">phone</span>
+   607→              <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+62 812 3456 7890" className="input-premium pl-11" />
+   608→            </div>
+   609→          </div>
+   610→          <div>
+   611→            <label className="block text-sm font-medium text-[var(--sp-on-surface)] mb-1.5">Password</label>
+   612→            <div className="relative">
+   613→              <span className="absolute left-4 top-1/2 -translate-y-1/2 ms text-[var(--sp-on-surface-muted)]">lock</span>
+   614→              <input type={showPass ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Min 8 characters" className="input-premium pl-11 pr-11" autoComplete="new-password" />
+   615→              <button type="button" onClick={() => setShowPass(!showPass)} className="absolute right-3 top-1/2 -translate-y-1/2 p-1 touch-feedback rounded-lg hover:bg-[var(--sp-surface-container)]">
+   616→                <span className="ms text-[var(--sp-on-surface-muted)]">{showPass ? 'visibility_off' : 'visibility'}</span>
+   617→              </button>
+   618→            </div>
+   619→            {/* Password strength indicator */}
+   620→            {password.length > 0 && (
+   621→              <div className="flex gap-1 mt-2">
+   622→                {[
+   623→                  password.length >= 8,
+   624→                  /[A-Z]/.test(password),
+   625→                  /[0-9]/.test(password),
+   626→                  /[^A-Za-z0-9]/.test(password),
+   627→                ].map((met, i) => (
+   628→                  <div key={i} className={`flex-1 h-1 rounded-full transition-colors duration-300 ${met ? 'bg-[var(--sp-primary)]' : 'bg-[var(--sp-surface-container)]'}`} />
+   629→                ))}
+   630→              </div>
+   631→            )}
+   632→          </div>
+   633→        </motion.div>
+   634→
+   635→        {/* Terms checkbox */}
+   636→        <motion.div variants={fadeUp} custom={3} className="flex items-start gap-3 mt-5">
+   637→          <button
+   638→            type="button"
+   639→            onClick={() => setAgreeTerms(!agreeTerms)}
+   640→            className={`mt-0.5 w-5 h-5 rounded-md border-2 flex items-center justify-center transition-all duration-200 shrink-0 ${
+   641→              agreeTerms ? 'bg-[var(--sp-primary)] border-[var(--sp-primary)]' : 'border-[var(--sp-outline)]'
+   642→            }`}
+   643→          >
+   644→            {agreeTerms && <span className="ms text-[14px] text-white ms-filled">check</span>}
+   645→          </button>
+   646→          <p className="text-[13px] text-[var(--sp-on-surface-variant)] leading-relaxed">
+   647→            I agree to the{' '}
+   648→            <button onClick={() => setScreen('terms-of-service')} className="text-[var(--sp-primary)] font-medium hover:underline">Terms of Service</button>
+   649→            {' '}and{' '}
+   650→            <button onClick={() => setScreen('privacy-policy')} className="text-[var(--sp-primary)] font-medium hover:underline">Privacy Policy</button>
+   651→          </p>
+   652→        </motion.div>
+   653→
+   654→        <motion.button
+   655→          variants={fadeUp}
+   656→          custom={4}
+   657→          onClick={handleRegister}
+   658→          disabled={loading}
+   659→          className="btn-primary w-full mt-7 flex items-center justify-center gap-2"
+   660→        >
+   661→          {loading ? (
+   662→            <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+   663→          ) : (
+   664→            <>
+   665→              Create Account
+   666→              <span className="ms text-xl">arrow_forward</span>
+   667→            </>
+   668→          )}
+   669→        </motion.button>
+   670→
+   671→        <motion.p variants={fadeUp} custom={5} className="text-center text-sm text-[var(--sp-on-surface-variant)] mt-5">
+   672→          Already have an account?{' '}
+   673→          <button onClick={() => setScreen('login')} className="font-semibold text-[var(--sp-primary)] hover:underline underline-offset-2">Sign In</button>
+   674→        </motion.p>
+   675→      </motion.div>
+   676→    </motion.div>
+   677→  );
+   678→}
+   679→
+   680→// ═══════════════════════════════════════════════════════════════════════
+   681→// 7. ForgotPasswordScreen
+   682→// ═══════════════════════════════════════════════════════════════════════
+   683→
+   684→export function ForgotPasswordScreen() {
+   685→  const setScreen = useAppStore((s) => s.setScreen);
+   686→  const goBack = useAppStore((s) => s.goBack);
+   687→  const [email, setEmail] = useState('');
+   688→  const [loading, setLoading] = useState(false);
+   689→  const [sent, setSent] = useState(false);
+   690→  const [error, setError] = useState('');
+   691→
+   692→  const handleSubmit = async () => {
+   693→    if (!email) { setError('Please enter your email'); return; }
+   694→    setLoading(true);
+   695→    setError('');
+   696→    try {
+   697→      await resetPassword(email);
+   698→      setSent(true);
+   699→    } catch (e: unknown) {
+   700→      const msg = e instanceof Error ? e.message : 'Failed to send reset email';
+   701→      setError(msg);
+   702→    } finally {
+   703→      setLoading(false);
+   704→    }
+   705→  };
+   706→
+   707→  return (
+   708→    <motion.div className="flex min-h-dvh flex-col bg-[var(--sp-surface)]" variants={pageVariants} initial="initial" animate="animate" exit="exit">
+   709→      <div className="flex items-center px-5 pt-5 pb-2">
+   710→        <button onClick={goBack} className="touch-feedback w-10 h-10 rounded-xl bg-[var(--sp-surface-container-low)] flex items-center justify-center" aria-label="Back">
+   711→          <span className="ms text-[var(--sp-on-surface)]">arrow_back</span>
+   712→        </button>
+   713→      </div>
+   714→
+   715→      <motion.div className="flex-1 flex flex-col items-center px-6 pt-8" variants={stagger} initial="hidden" animate="visible">
+   716→        {!sent ? (
+   717→          <>
+   718→            <motion.div variants={fadeUp} custom={0} className="w-20 h-20 rounded-full bg-[var(--sp-primary-container)] flex items-center justify-center mb-6">
+   719→              <span className="ms text-4xl text-[var(--sp-primary)] ms-filled">lock_reset</span>
+   720→            </motion.div>
+   721→            <motion.h1 variants={fadeUp} custom={1} className="text-2xl font-bold text-[var(--sp-on-surface)]">Forgot Password?</motion.h1>
+   722→            <motion.p variants={fadeUp} custom={2} className="text-[var(--sp-on-surface-variant)] text-[15px] mt-2 text-center leading-relaxed">
+   723→              No worries! Enter your email and we&apos;ll send you a reset link.
+   724→            </motion.p>
+   725→
+   726→            <AnimatePresence>
+   727→              {error && (
+   728→                <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}
+   729→                  className="mt-6 w-full rounded-xl bg-[var(--sp-error-container)] border border-[var(--sp-error)]/20 px-4 py-3 flex items-center gap-2">
+   730→                  <span className="ms text-lg text-[var(--sp-error)]">error</span>
+   731→                  <p className="text-sm text-[var(--sp-on-error-container)]">{error}</p>
+   732→                </motion.div>
+   733→              )}
+   734→            </AnimatePresence>
+   735→
+   736→            <motion.div variants={fadeUp} custom={3} className="w-full mt-6">
+   737→              <div className="relative">
+   738→                <span className="absolute left-4 top-1/2 -translate-y-1/2 ms text-[var(--sp-on-surface-muted)]">mail</span>
+   739→                <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" className="input-premium pl-11" />
+   740→              </div>
+   741→            </motion.div>
+   742→
+   743→            <motion.button variants={fadeUp} custom={4} onClick={handleSubmit} disabled={loading} className="btn-primary w-full mt-6 flex items-center justify-center gap-2">
+   744→              {loading ? <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : 'Send Reset Link'}
+   745→            </motion.button>
+   746→          </>
+   747→        ) : (
+   748→          <motion.div className="flex flex-col items-center text-center" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }}>
+   749→            <motion.div className="w-20 h-20 rounded-full bg-[var(--sp-success-container)] flex items-center justify-center mb-6" initial={{ scale: 0 }} animate={{ scale: 1, transition: { type: 'spring', delay: 0.2 } }}>
+   750→              <span className="ms text-4xl text-[var(--sp-success)] ms-filled">check_circle</span>
+   751→            </motion.div>
+   752→            <h2 className="text-2xl font-bold text-[var(--sp-on-surface)]">Email Sent!</h2>
+   753→            <p className="text-[var(--sp-on-surface-variant)] text-[15px] mt-2 leading-relaxed max-w-[280px]">
+   754→              Check your inbox at <span className="font-semibold text-[var(--sp-on-surface)]">{email}</span> and follow the instructions to reset your password.
+   755→            </p>
+   756→            <button onClick={() => setScreen('login')} className="btn-primary w-full mt-8">Back to Sign In</button>
+   757→          </motion.div>
+   758→        )}
+   759→      </motion.div>
+   760→    </motion.div>
+   761→  );
+   762→}
+   763→
+   764→// ═══════════════════════════════════════════════════════════════════════
+   765→// 8. OtpVerifyScreen
+   766→// ═══════════════════════════════════════════════════════════════════════
+   767→
+   768→export function OtpVerifyScreen() {
+   769→  const setScreen = useAppStore((s) => s.setScreen);
+   770→  const goBack = useAppStore((s) => s.goBack);
+   771→  const [otp, setOtp] = useState(['', '', '', '', '', '']);
+   772→  const [loading, setLoading] = useState(false);
+   773→  const [error, setError] = useState('');
+   774→  const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
+   775→
+   776→  const handleChange = (index: number, value: string) => {
+   777→    if (value.length > 1) value = value[value.length - 1];
+   778→    if (!/^\d*$/.test(value)) return;
+   779→    const newOtp = [...otp];
+   780→    newOtp[index] = value;
+   781→    setOtp(newOtp);
+   782→    setError('');
+   783→    if (value && index < 5) {
+   784→      inputRefs.current[index + 1]?.focus();
+   785→    }
+   786→  };
+   787→
+   788→  const handleKeyDown = (index: number, e: KeyboardEvent<HTMLInputElement>) => {
+   789→    if (e.key === 'Backspace' && !otp[index] && index > 0) {
+   790→      inputRefs.current[index - 1]?.focus();
+   791→    }
+   792→  };
+   793→
+   794→  const handleVerify = async () => {
+   795→    const code = otp.join('');
+   796→    if (code.length !== 6) { setError('Please enter the full 6-digit code'); return; }
+   797→    setLoading(true);
+   798→    // Simulated verification - in production this would call Firebase
+   799→    await new Promise((r) => setTimeout(r, 1500));
+   800→    setLoading(false);
+   801→    toast.success('Verification successful!');
+   802→    setScreen('pin-entry');
+   803→  };
+   804→
+   805→  return (
+   806→    <motion.div className="flex min-h-dvh flex-col bg-[var(--sp-surface)]" variants={pageVariants} initial="initial" animate="animate" exit="exit">
+   807→      <div className="flex items-center px-5 pt-5 pb-2">
+   808→        <button onClick={goBack} className="touch-feedback w-10 h-10 rounded-xl bg-[var(--sp-surface-container-low)] flex items-center justify-center" aria-label="Back">
+   809→          <span className="ms text-[var(--sp-on-surface)]">arrow_back</span>
+   810→        </button>
+   811→      </div>
+   812→
+   813→      <motion.div className="flex-1 flex flex-col items-center px-6 pt-8" variants={stagger} initial="hidden" animate="visible">
+   814→        <motion.div variants={fadeUp} custom={0} className="w-20 h-20 rounded-full bg-[var(--sp-primary-container)] flex items-center justify-center mb-6">
+   815→          <span className="ms text-4xl text-[var(--sp-primary)] ms-filled">verified_user</span>
+   816→        </motion.div>
+   817→        <motion.h1 variants={fadeUp} custom={1} className="text-2xl font-bold text-[var(--sp-on-surface)] text-center">
+   818→          Verify Your Email
+   819→        </motion.h1>
+   820→        <motion.p variants={fadeUp} custom={2} className="text-[var(--sp-on-surface-variant)] text-[15px] mt-2 text-center leading-relaxed max-w-[300px]">
+   821→          We sent a 6-digit verification code to your email address.
+   822→        </motion.p>
+   823→
+   824→        {/* OTP Inputs */}
+   825→        <motion.div variants={fadeUp} custom={3} className="flex gap-3 mt-8">
+   826→          {otp.map((digit, i) => (
+   827→            <input
+   828→              key={i}
+   829→              ref={(el) => { inputRefs.current[i] = el; }}
+   830→              type="text"
+   831→              inputMode="numeric"
+   832→              maxLength={1}
+   833→              value={digit}
+   834→              onChange={(e) => handleChange(i, e.target.value)}
+   835→              onKeyDown={(e) => handleKeyDown(i, e)}
+   836→              className={`w-12 h-14 rounded-xl text-center text-xl font-bold outline-none transition-all duration-200 ${
+   837→                digit
+   838→                  ? 'bg-[var(--sp-primary)] text-white shadow-premium scale-105'
+   839→                  : 'bg-[var(--sp-surface-container-low)] text-[var(--sp-on-surface)] border border-[var(--sp-outline-variant)] focus:border-[var(--sp-primary)] focus:ring-2 focus:ring-[var(--sp-primary)]/20'
+   840→              }`}
+   841→            />
+   842→          ))}
+   843→        </motion.div>
+   844→
+   845→        {/* Error */}
+   846→        <AnimatePresence>
+   847→          {error && (
+   848→            <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="text-sm text-[var(--sp-error)] mt-4">
+   849→              {error}
+   850→            </motion.p>
+   851→          )}
+   852→        </AnimatePresence>
+   853→
+   854→        {/* Resend */}
+   855→        <motion.p variants={fadeUp} custom={4} className="text-sm text-[var(--sp-on-surface-variant)] mt-6">
+   856→          Didn&apos;t receive the code?{' '}
+   857→          <button className="font-semibold text-[var(--sp-primary)] hover:underline">Resend</button>
+   858→        </motion.p>
+   859→
+   860→        <motion.button variants={fadeUp} custom={5} onClick={handleVerify} disabled={loading} className="btn-primary w-full mt-8 flex items-center justify-center gap-2">
+   861→          {loading ? <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : (
+   862→            <>Verify <span className="ms text-xl">arrow_forward</span></>
+   863→          )}
+   864→        </motion.button>
+   865→      </motion.div>
+   866→    </motion.div>
+   867→  );
+   868→}
+   869→
+   870→// ═══════════════════════════════════════════════════════════════════════
+   871→// 9. PinEntryScreen
+   872→// ═══════════════════════════════════════════════════════════════════════
+   873→
+   874→export function PinEntryScreen() {
+   875→  const setScreen = useAppStore((s) => s.setScreen);
+   876→  const [pin, setPin] = useState('');
+   877→  const [step, setStep] = useState<'create' | 'confirm'>('create');
+   878→  const [firstPin, setFirstPin] = useState('');
+   879→  const [error, setError] = useState('');
+   880→
+   881→  const handleKeyPress = useCallback((key: string) => {
+   882→    if (key === 'delete') {
+   883→      setPin((p) => p.slice(0, -1));
+   884→      setError('');
+   885→      return;
+   886→    }
+   887→    if (pin.length >= 6) return;
+   888→    const newPin = pin + key;
+   889→    setPin(newPin);
+   890→    setError('');
+   891→
+   892→    if (step === 'create' && newPin.length === 6) {
+   893→      setTimeout(() => {
+   894→        setFirstPin(newPin);
+   895→        setPin('');
+   896→        setStep('confirm');
+   897→      }, 300);
+   898→    } else if (step === 'confirm' && newPin.length === 6) {
+   899→      setTimeout(() => {
+   900→        if (newPin === firstPin) {
+   901→          toast.success('PIN set successfully!');
+   902→          setScreen('biometric-setup');
+   903→        } else {
+   904→          setError('PINs do not match. Try again.');
+   905→          setPin('');
+   906→          setStep('create');
+   907→          setFirstPin('');
+   908→        }
+   909→      }, 300);
+   910→    }
+   911→  }, [pin, step, firstPin, setScreen]);
+   912→
+   913→  return (
+   914→    <motion.div className="flex min-h-dvh flex-col bg-[var(--sp-surface)]" variants={pageVariants} initial="initial" animate="animate" exit="exit">
+   915→      <div className="flex-1 flex flex-col items-center px-6 pt-12">
+   916→        <motion.div
+   917→          className="w-16 h-16 rounded-full bg-[var(--sp-primary-container)] flex items-center justify-center mb-6"
+   918→          initial={{ scale: 0 }}
+   919→          animate={{ scale: 1 }}
+   920→          transition={{ type: 'spring', delay: 0.2 }}
+   921→        >
+   922→          <span className="ms text-3xl text-[var(--sp-primary)] ms-filled">fingerprint</span>
+   923→        </motion.div>
+   924→
+   925→        <motion.h1 className="text-2xl font-bold text-[var(--sp-on-surface)]" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }}>
+   926→          {step === 'create' ? 'Create Your PIN' : 'Confirm Your PIN'}
+   927→        </motion.h1>
+   928→        <motion.p className="text-[var(--sp-on-surface-variant)] text-[15px] mt-1.5" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.4 }}>
+   929→          {step === 'create' ? 'Enter a 6-digit PIN for secure access' : 'Re-enter your PIN to confirm'}
+   930→        </motion.p>
+   931→
+   932→        {/* PIN Dots */}
+   933→        <motion.div className="flex gap-4 mt-10" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.5 }}>
+   934→          {Array.from({ length: 6 }).map((_, i) => (
+   935→            <div key={i} className={`pin-dot ${i < pin.length ? 'active' : ''}`} />
+   936→          ))}
+   937→        </motion.div>
+   938→
+   939→        {/* Error */}
+   940→        <AnimatePresence>
+   941→          {error && (
+   942→            <motion.p initial={{ opacity: 0, y: -5 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="text-sm text-[var(--sp-error)] mt-5">
+   943→              {error}
+   944→            </motion.p>
+   945→          )}
+   946→        </AnimatePresence>
+   947→      </div>
+   948→
+   949→      {/* Numpad */}
+   950→      <div className="px-8 pb-10">
+   951→        <div className="grid grid-cols-3 gap-3 max-w-[300px] mx-auto">
+   952→          {['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'delete'].map((key) => {
+   953→            if (key === '') return <div key="empty" />;
+   954→            return (
+   955→              <button
+   956→                key={key}
+   957→                onClick={() => handleKeyPress(key)}
+   958→                className={`touch-feedback-lg aspect-square rounded-2xl flex flex-col items-center justify-center transition-all duration-150 ${
+   959→                  key === 'delete'
+   960→                    ? 'bg-[var(--sp-surface-container-low)] text-[var(--sp-on-surface-variant)]'
+   961→                    : 'bg-[var(--sp-surface-container-lowest)] text-[var(--sp-on-surface)] border border-[var(--sp-outline-variant)] hover:bg-[var(--sp-surface-container-low)] active:bg-[var(--sp-surface-container)]'
+   962→                }`}
+   963→              >
+   964→                {key === 'delete' ? (
+   965→                  <span className="ms text-2xl">backspace</span>
+   966→                ) : (
+   967→                  <span className="text-2xl font-semibold">{key}</span>
+   968→                )}
+   969→              </button>
+   970→            );
+   971→          })}
+   972→        </div>
+   973→      </div>
+   974→    </motion.div>
+   975→  );
+   976→}
+   977→
+   978→// ═══════════════════════════════════════════════════════════════════════
+   979→// 10. BiometricSetupScreen
+   980→// ═══════════════════════════════════════════════════════════════════════
+   981→
+   982→export function BiometricSetupScreen() {
+   983→  const setScreen = useAppStore((s) => s.setScreen);
+   984→  const [setup, setSetup] = useState(false);
+   985→
+   986→  const handleSetup = async () => {
+   987→    setSetup(true);
+   988→    await new Promise((r) => setTimeout(r, 2000));
+   989→    toast.success('Biometric authentication enabled!');
+   990→    setScreen('dashboard');
+   991→  };
+   992→
+   993→  const handleSkip = () => {
+   994→    setScreen('dashboard');
+   995→  };
+   996→
+   997→  return (
+   998→    <motion.div className="flex min-h-dvh flex-col items-center bg-[var(--sp-surface)] px-6" variants={pageVariants} initial="initial" animate="animate" exit="exit">
+   999→      <motion.div className="flex-1 flex flex-col items-center justify-center pt-8" variants={stagger} initial="hidden" animate="visible">
+  1000→        <motion.div variants={fadeUp} custom={0} className="relative mb-8">
+  1001→          {/* Pulse rings */}
+  1002→          <div className="absolute inset-[-20px] rounded-full border-2 border-[var(--sp-primary)]/20 biometric-pulse" />
+  1003→          <div className="absolute inset-[-40px] rounded-full border border-[var(--sp-primary)]/10 biometric-pulse" style={{ animationDelay: '0.5s' }} />
+  1004→
+  1005→          <div className="w-28 h-28 rounded-full bg-gradient-to-br from-[var(--sp-primary)] to-[var(--sp-tertiary)] flex items-center justify-center shadow-premium">
+  1006→            <span className="ms text-[52px] text-white ms-filled">fingerprint</span>
+  1007→          </div>
+  1008→        </motion.div>
+  1009→
+  1010→        <motion.h1 variants={fadeUp} custom={1} className="text-2xl font-bold text-[var(--sp-on-surface)] text-center">
+  1011→          Enable Biometric Login
+  1012→        </motion.h1>
+  1013→        <motion.p variants={fadeUp} custom={2} className="text-[var(--sp-on-surface-variant)] text-[15px] mt-2 text-center leading-relaxed max-w-[300px]">
+  1014→          Use your fingerprint or face recognition for faster, more secure access to your account.
+  1015→        </motion.p>
+  1016→
+  1017→        {/* Benefits */}
+  1018→        <motion.div variants={fadeUp} custom={3} className="w-full max-w-sm mt-8 space-y-3">
+  1019→          {[
+  1020→            { icon: 'speed', title: 'Instant Access', desc: 'Log in with a single touch' },
+  1021→            { icon: 'shield', title: 'Enhanced Security', desc: 'Biometric data never leaves your device' },
+  1022→            { icon: 'lock', title: 'PIN Backup', desc: 'Always have your PIN as a backup method' },
+  1023→          ].map((item) => (
+  1024→            <div key={item.title} className="flex items-center gap-4 p-4 rounded-xl bg-[var(--sp-surface-container-low)]">
+  1025→              <div className="w-10 h-10 rounded-xl bg-[var(--sp-primary-container)] flex items-center justify-center shrink-0">
+  1026→                <span className="ms text-[var(--sp-primary)]">{item.icon}</span>
+  1027→              </div>
+  1028→              <div>
+  1029→                <p className="text-sm font-semibold text-[var(--sp-on-surface)]">{item.title}</p>
+  1030→                <p className="text-xs text-[var(--sp-on-surface-muted)]">{item.desc}</p>
+  1031→              </div>
+  1032→            </div>
+  1033→          ))}
+  1034→        </motion.div>
+  1035→      </motion.div>
+  1036→
+  1037→      <motion.div variants={fadeUp} custom={4} className="w-full max-w-sm pb-8 space-y-3" initial="hidden" animate="visible">
+  1038→        <button onClick={handleSetup} disabled={setup} className="btn-primary w-full flex items-center justify-center gap-2">
+  1039→          {setup ? (
+  1040→            <>
+  1041→              <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+  1042→              Setting up...
+  1043→            </>
+  1044→          ) : (
+  1045→            <>
+  1046→              <span className="ms text-xl ms-filled">fingerprint</span>
+  1047→              Enable Biometric
+  1048→            </>
+  1049→          )}
+  1050→        </button>
+  1051→        <button onClick={handleSkip} className="btn-ghost w-full text-center py-3.5">
+  1052→          Maybe Later
+  1053→        </button>
+  1054→      </motion.div>
+  1055→    </motion.div>
+  1056→  );
+  1057→}
+  1058→
+  1059→// ═══════════════════════════════════════════════════════════════════════
+  1060→// 11. AuthenticatorSetupScreen
+  1061→// ═══════════════════════════════════════════════════════════════════════
+  1062→
+  1063→export function AuthenticatorSetupScreen() {
+  1064→  const setScreen = useAppStore((s) => s.setScreen);
+  1065→  const goBack = useAppStore((s) => s.goBack);
+  1066→  const [step, setStep] = useState<'info' | 'code'>('info');
+  1067→  const [code, setCode] = useState('');
+  1068→
+  1069→  return (
+  1070→    <motion.div className="flex min-h-dvh flex-col bg-[var(--sp-surface)]" variants={pageVariants} initial="initial" animate="animate" exit="exit">
+  1071→      <div className="flex items-center px-5 pt-5 pb-2">
+  1072→        <button onClick={goBack} className="touch-feedback w-10 h-10 rounded-xl bg-[var(--sp-surface-container-low)] flex items-center justify-center" aria-label="Back">
+  1073→          <span className="ms text-[var(--sp-on-surface)]">arrow_back</span>
+  1074→        </button>
+  1075→      </div>
+  1076→
+  1077→      <motion.div className="flex-1 flex flex-col px-6 pt-8" variants={stagger} initial="hidden" animate="visible">
+  1078→        <motion.div variants={fadeUp} custom={0} className="w-16 h-16 rounded-2xl bg-[var(--sp-tertiary-container)] flex items-center justify-center mb-6">
+  1079→          <span className="ms text-3xl text-[var(--sp-tertiary)] ms-filled">key</span>
+  1080→        </motion.div>
+  1081→
+  1082→        <motion.h1 variants={fadeUp} custom={1} className="text-2xl font-bold text-[var(--sp-on-surface)]">
+  1083→          Two-Factor Authentication
+  1084→        </motion.h1>
+  1085→        <motion.p variants={fadeUp} custom={2} className="text-[var(--sp-on-surface-variant)] text-[15px] mt-2 leading-relaxed">
+  1086→          Add an extra layer of security to your account using an authenticator app.
+  1087→        </motion.p>
+  1088→
+  1089→        <motion.div variants={fadeUp} custom={3} className="mt-6 space-y-3">
+  1090→          {[
+  1091→            { num: '1', text: 'Download Google Authenticator or Authy from your app store' },
+  1092→            { num: '2', text: 'Scan the QR code shown below with the app' },
+  1093→            { num: '3', text: 'Enter the 6-digit code from the app to verify' },
+  1094→          ].map((item) => (
+  1095→            <div key={item.num} className="flex items-start gap-4 p-4 rounded-xl bg-[var(--sp-surface-container-low)]">
+  1096→              <div className="w-7 h-7 rounded-full bg-[var(--sp-primary)] text-white text-sm font-bold flex items-center justify-center shrink-0">
+  1097→                {item.num}
+  1098→              </div>
+  1099→              <p className="text-sm text-[var(--sp-on-surface-variant)] leading-relaxed pt-0.5">{item.text}</p>
+  1100→            </div>
+  1101→          ))}
+  1102→        </motion.div>
+  1103→
+  1104→        {/* QR Code placeholder */}
+  1105→        <motion.div variants={fadeUp} custom={4} className="mt-6 flex justify-center">
+  1106→          <div className="w-48 h-48 rounded-2xl bg-white border-2 border-dashed border-[var(--sp-outline)] flex flex-col items-center justify-center gap-2">
+  1107→            <span className="ms text-4xl text-[var(--sp-on-surface-muted)]">qr_code_2</span>
+  1108→            <span className="text-xs text-[var(--sp-on-surface-muted)]">QR Code</span>
+  1109→          </div>
+  1110→        </motion.div>
+  1111→
+  1112→        <motion.div variants={fadeUp} custom={5} className="mt-6">
+  1113→          <label className="block text-sm font-medium text-[var(--sp-on-surface)] mb-1.5">Verification Code</label>
+  1114→          <input type="text" inputMode="numeric" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} placeholder="000000" className="input-premium text-center text-xl tracking-[0.3em] font-mono" />
+  1115→        </motion.div>
+  1116→      </motion.div>
+  1117→
+  1118→      <motion.div variants={fadeUp} custom={6} className="px-6 pb-8" initial="hidden" animate="visible">
+  1119→        <button onClick={() => { toast.success('2FA enabled!'); setScreen('security'); }} className="btn-primary w-full flex items-center justify-center gap-2">
+  1120→          <span className="ms text-xl ms-filled">verified</span>
+  1121→          Verify & Enable
+  1122→        </button>
+  1123→      </motion.div>
+  1124→    </motion.div>
+  1125→  );
+  1126→}
