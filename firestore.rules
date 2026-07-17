@@ -1,0 +1,86 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper: check if user is authenticated
+    function isAuth() {
+      return request.auth != null;
+    }
+
+    // Helper: check if the authenticated user owns the document
+    function isOwner(userIdField) {
+      return isAuth() && request.auth.uid == resource.data[userIdField];
+    }
+
+    // Helper: check if the authenticated user is the document ID (for /users/{uid})
+    function isSelf() {
+      return isAuth() && request.auth.uid == resource.id;
+    }
+
+    // ── USERS ──
+    match /users/{uid} {
+      allow read: if isAuth() && request.auth.uid == uid;
+      allow write: if isAuth() && request.auth.uid == uid;
+      allow create: if isAuth() && request.auth.uid == request.resource.data.uid;
+    }
+
+    // ── WALLETS ──
+    match /wallets/{walletId} {
+      allow read: if isAuth() && (isOwner('userId') || request.auth.uid == resource.data.userId);
+      allow create: if isAuth() && request.auth.uid == request.resource.data.userId;
+      allow update: if isAuth() && isOwner('userId');
+      allow delete: if isAuth() && isOwner('userId');
+    }
+
+    // ── TRANSACTIONS ──
+    match /transactions/{txnId} {
+      allow read: if isAuth() && isOwner('userId');
+      allow create: if isAuth() && request.auth.uid == request.resource.data.userId;
+      allow update: if isAuth() && isOwner('userId');
+    }
+
+    // ── NOTIFICATIONS ──
+    match /notifications/{notifId} {
+      allow read: if isAuth() && isOwner('userId');
+      allow create: if isAuth() && request.auth.uid == request.resource.data.userId;
+      allow update: if isAuth() && isOwner('userId');
+    }
+
+    // ── SAVINGS GOALS ──
+    match /savingsGoals/{goalId} {
+      allow read: if isAuth() && isOwner('userId');
+      allow create: if isAuth() && request.auth.uid == request.resource.data.userId;
+      allow update: if isAuth() && isOwner('userId');
+      allow delete: if isAuth() && isOwner('userId');
+    }
+
+    // ── INVESTMENTS ──
+    match /investments/{invId} {
+      allow read: if isAuth() && isOwner('userId');
+      allow create: if isAuth() && request.auth.uid == request.resource.data.userId;
+      allow update: if isAuth() && isOwner('userId');
+      allow delete: if isAuth() && isOwner('userId');
+    }
+
+    // ── SPLIT BILLS ──
+    match /splitBills/{billId} {
+      allow read: if isAuth() && isOwner('createdBy');
+      allow create: if isAuth() && request.auth.uid == request.resource.data.createdBy;
+      allow update: if isAuth() && isOwner('createdBy');
+      allow delete: if isAuth() && isOwner('createdBy');
+    }
+
+    // ── BILL REMINDERS ──
+    match /billReminders/{reminderId} {
+      allow read: if isAuth() && isOwner('userId');
+      allow create: if isAuth() && request.auth.uid == request.resource.data.userId;
+      allow update: if isAuth() && isOwner('userId');
+      allow delete: if isAuth() && isOwner('userId');
+    }
+
+    // ── PROMOS (public read for authenticated users) ──
+    match /promos/{promoId} {
+      allow read: if isAuth();
+    }
+  }
+}
