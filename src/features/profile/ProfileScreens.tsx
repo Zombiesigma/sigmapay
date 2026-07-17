@@ -257,18 +257,22 @@ export function ProfileScreen() {
     }
   }, [currentUser?.kycStatus]);
 
-  const initials = currentUser?.fullName
-    ?.split(' ')
-    .map((n) => n[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase() ?? '?';
+  const initials = useMemo(() => {
+    return currentUser?.fullName
+      ? currentUser.fullName
+          .split(' ')
+          .map((n) => n[0])
+          .join('')
+          .slice(0, 2)
+          .toUpperCase()
+      : '?';
+  }, [currentUser?.fullName]);
 
   const stats = useMemo(() => ({
-    wallets: wallets.length,
-    transactions: transactions.length,
-    investments: investments.length,
-  }), [wallets.length, transactions.length, investments.length]);
+    wallets: wallets?.length ?? 0,
+    transactions: transactions?.length ?? 0,
+    investments: investments?.length ?? 0,
+  }), [wallets, transactions, investments]);
 
   if (!currentUser) {
     return (
